@@ -539,7 +539,8 @@
       "title": "Long AI text fails the whole generation and the error blames the provider",
       "file": "src/lib/ai/generate.ts",
       "status": "fixed",
-      "fix": "Model answers parse with a limit-free schema; buildSectionShots trims visual to 1000, onScreenText to 200, beatTitle to 200. Only the model call is wrapped with the provider prefix. Unit test: 1500-char visual trimmed to 1000."
+      "fix": "Model answers parse with a limit-free schema; buildSectionShots trims visual to 1000, onScreenText to 200, beatTitle to 200. Only the model call is wrapped with the provider prefix. Unit test: 1500-char visual trimmed to 1000.",
+      "rechecked": "fixed (reviewer final re-check 2026-12-16)"
     },
     {
       "id": "F10",
@@ -548,7 +549,8 @@
       "title": "Continuation shots show the 'model gave no shot' banner",
       "file": "src/components/StoryboardBoard.tsx",
       "status": "fixed",
-      "fix": "Continuation shots carry continuation: true (optional in schema) with their own board note; fallback only for an empty model answer. Unit test asserts the flag."
+      "fix": "Continuation shots carry continuation: true (optional in schema) with their own board note; fallback only for an empty model answer. Unit test asserts the flag.",
+      "rechecked": "fixed (reviewer final re-check 2026-12-16)"
     },
     {
       "id": "F11",
@@ -557,7 +559,8 @@
       "title": "Approval error says 'has no shots' when the section no longer matches the script",
       "file": "src/lib/projects.ts",
       "status": "fixed",
-      "fix": "Approval says 'does not match the script; regenerate the storyboard' for missing/renamed/kind-mismatched sections and 'has no shots' only for an empty list. Integration test with a renamed beat after re-approving the script."
+      "fix": "Approval says 'does not match the script; regenerate the storyboard' for missing/renamed/kind-mismatched sections and 'has no shots' only for an empty list. Integration test with a renamed beat after re-approving the script.",
+      "rechecked": "fixed (reviewer final re-check 2026-12-16)"
     }
   ],
   "timeline": [
@@ -596,6 +599,18 @@
       "step": "re-check F1-F8",
       "start": "2026-12-16T20:37:00Z",
       "end": "2026-12-16T20:45:00Z"
+    },
+    {
+      "agent": "builder",
+      "step": "fix F9-F11",
+      "start": "2026-12-16T20:50:00Z",
+      "end": "2026-12-16T21:05:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "final re-check",
+      "start": "2026-12-16T21:07:00Z",
+      "end": "2026-12-16T21:12:00Z"
     }
   ],
   "review_security_checks": "All pass except: input size limits (F6, minor) and empty-section approval (F1). SQLITE_BUSY on a fresh DATA_DIR during build is pre-existing from Phase 1 (src/lib/db/index.ts), not in this change."
