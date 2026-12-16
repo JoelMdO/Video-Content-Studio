@@ -332,7 +332,18 @@
     "at": "2026-12-16T17:40:00Z",
     "notes": "Approved as proposed. Joel made the first commit on main himself (A1 done)."
   },
-  "changes_after_approval": [],
+  "changes_after_approval": [
+    {
+      "what": "src/app/api/settings/route.ts (planned as unchanged) now accepts the storyboard model choice",
+      "why": "Needed for R9: without it the storyboard model cannot be saved. One line, same route, no new endpoint.",
+      "approved_by": ""
+    },
+    {
+      "what": "R8 reworded to be testable: 'If the model fails while generating the storyboard, then the system shall keep the last saved storyboard unchanged and return an error that names the model provider, leaving Generate available to retry.'",
+      "why": "Reviewer finding F3: 'clear error' cannot be tested. Same behaviour, stricter wording.",
+      "approved_by": ""
+    }
+  ],
   "implementation": [
     {
       "path": "vitest.config.ts",
@@ -440,7 +451,72 @@
       "what": "Build plan step 2 marked built, pending review"
     }
   ],
-  "review": [],
+  "review": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "requirement": "R6",
+      "title": "Approval passes when storyboard sections are missing or empty list",
+      "file": "src/lib/projects.ts",
+      "status": "open"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "requirement": "R4",
+      "title": "120 s cap breaks shot time = narration time for long sections",
+      "file": "src/lib/pipeline.ts",
+      "status": "open"
+    },
+    {
+      "id": "F3",
+      "severity": "major",
+      "requirement": "R8",
+      "title": "'clear error' is not testable; error must name the provider",
+      "file": "changes/001-storyboard/design.json",
+      "status": "open"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "requirement": "R4",
+      "title": "Tests never check the 150 words per minute pace",
+      "file": "tests/storyboard.int.test.ts",
+      "status": "open"
+    },
+    {
+      "id": "F5",
+      "severity": "minor",
+      "requirement": "R1",
+      "title": "R1 test misses a draft or un-approved script",
+      "file": "tests/storyboard.int.test.ts",
+      "status": "open"
+    },
+    {
+      "id": "F6",
+      "severity": "minor",
+      "requirement": "R3",
+      "title": "No size limits on storyboard text and lists",
+      "file": "src/lib/pipeline.ts",
+      "status": "open"
+    },
+    {
+      "id": "F7",
+      "severity": "minor",
+      "requirement": "R10",
+      "title": "Clearing the duration field jumps to 1 while typing",
+      "file": "src/components/StoryboardBoard.tsx",
+      "status": "open"
+    },
+    {
+      "id": "F8",
+      "severity": "nit",
+      "requirement": "",
+      "title": "Vitest config ESM warning",
+      "file": "vitest.config.ts",
+      "status": "open"
+    }
+  ],
   "timeline": [
     {
       "agent": "lead",
@@ -453,6 +529,19 @@
       "step": "architecture approval",
       "start": "2026-12-16T17:25:20Z",
       "end": "2026-12-16T17:40:00Z"
+    },
+    {
+      "agent": "builder",
+      "step": "build T1-T7",
+      "start": "2026-12-16T17:42:00Z",
+      "end": "2026-12-16T19:40:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "review",
+      "start": "2026-12-16T19:46:00Z",
+      "end": "2026-12-16T20:10:00Z"
     }
-  ]
+  ],
+  "review_security_checks": "All pass except: input size limits (F6, minor) and empty-section approval (F1). SQLITE_BUSY on a fresh DATA_DIR during build is pre-existing from Phase 1 (src/lib/db/index.ts), not in this change."
 }
