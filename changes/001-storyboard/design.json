@@ -298,7 +298,7 @@
       "delivers": [
         "R10"
       ],
-      "done": false
+      "done": true
     },
     {
       "id": "T7",
@@ -343,11 +343,6 @@
       "path": "tests/setup.ts",
       "component": "",
       "what": "Throwaway DATA_DIR, mock provider, closed Ollama port, next/server stub"
-    },
-    {
-      "path": "playwright.config.ts",
-      "component": "",
-      "what": "Playwright config starting next dev with mock provider and temp DATA_DIR"
     },
     {
       "path": "package.json",
@@ -413,6 +408,26 @@
       "path": "src/components/SettingsForm.tsx",
       "component": "settings_ui",
       "what": "Storyboard row: model choice and editable instructions"
+    },
+    {
+      "path": "src/components/StoryboardBoard.tsx",
+      "component": "board",
+      "what": "Board: column per section, editable shot cards, add/delete/move, shot time vs narration"
+    },
+    {
+      "path": "src/components/Workspace.tsx",
+      "component": "workspace",
+      "what": "Phase 2 group in the stepper, board for the storyboard step, ALL_STEPS flow"
+    },
+    {
+      "path": "e2e/storyboard.spec.ts",
+      "component": "",
+      "what": "Browser journey R10"
+    },
+    {
+      "path": "playwright.config.ts",
+      "component": "",
+      "what": "Longer expect timeout for dev compile"
     }
   ],
   "review": [],

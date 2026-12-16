@@ -8,7 +8,8 @@ const port = 3107;
 
 export default defineConfig({
   testDir: "e2e",
-  timeout: 60_000,
+  timeout: 90_000,
+  expect: { timeout: 30_000 },
   use: { baseURL: `http://localhost:${port}`, browserName: "chromium" },
   webServer: {
     command: `pnpm exec next dev -p ${port}`,
