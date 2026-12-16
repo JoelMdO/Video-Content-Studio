@@ -38,7 +38,13 @@ test("R10: the board shows one column per section and Joel can add, edit, delete
   // edit a shot: text and duration change the column's shot time
   const shot00 = page.getByTestId("shot-0-0");
   await shot00.getByLabel("Visual").fill("A pilot waits at a closed gate");
-  await shot00.getByLabel("Duration in seconds").fill("5");
+  const dur = shot00.getByLabel("Duration in seconds");
+  await dur.fill("");
+  await expect(dur).toHaveValue(""); // clearing does not jump to 1 while typing
+  await dur.fill("500");
+  await dur.blur();
+  await expect(dur).toHaveValue("120"); // clamped on blur
+  await dur.fill("5");
   await shot00.getByLabel("Asset type").selectOption("stock");
   await expect(time0).toHaveText("shots 8s / narration 6s");
 

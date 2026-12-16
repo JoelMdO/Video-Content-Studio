@@ -19,6 +19,23 @@ describe("storyboard step", () => {
     expect(await history(id, "storyboard")).toHaveLength(0);
   });
 
+  it("R1: refuses everything again once an approved script is reopened, and writes nothing", async () => {
+    const id = await projectWithApprovedScript();
+    await step(id, "storyboard", { action: "generate" });
+    const before = await history(id, "storyboard");
+    await step(id, "script", { action: "unapprove" });
+    const gen = await step(id, "storyboard", { action: "generate" });
+    const save = await step(id, "storyboard", { action: "save", data: before[0].data });
+    const approve = await step(id, "storyboard", { action: "approve" });
+    expect(gen.status).toBe(400);
+    expect(gen.json.error).toBe("Approve the previous step first.");
+    for (const r of [save, approve]) {
+      expect(r.status).toBe(400);
+      expect(r.json.error).toContain("Approve the script first");
+    }
+    expect(await history(id, "storyboard")).toEqual(before);
+  });
+
   it("R2: creates shots for every script section, bookends included, in script order", async () => {
     const id = await projectWithApprovedScript();
     const script = (await history(id, "script"))[0].data.sections as { kind: string; beatTitle: string }[];
@@ -35,7 +52,10 @@ describe("storyboard step", () => {
   it("R3: stores each shot with visual, on-screen text, duration and a valid asset type", async () => {
     const id = await projectWithApprovedScript();
     const r = await step(id, "storyboard", { action: "generate" });
-    const board = r.json.steps.storyboard.data.sections as { narrationSeconds: number; shots: Record<string, unknown>[] }[];
+    const scriptSections = (await history(id, "script"))[0].data.sections as { beatTitle: string; narration: string }[];
+    const scriptByTitle = new Map(scriptSections.map((x) => [x.beatTitle, x.narration]));
+    const words = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
+    const board = r.json.steps.storyboard.data.sections as { beatTitle: string; narrationSeconds: number; shots: Record<string, unknown>[] }[];
     for (const sec of board) {
       for (const shot of sec.shots) {
         expect(typeof shot.visual).toBe("string");
@@ -43,6 +63,8 @@ describe("storyboard step", () => {
         expect(shot.durationSec).toBeGreaterThanOrEqual(1);
         expect(["generated-image", "stock", "b-roll", "screen-capture", "talking-head"]).toContain(shot.assetType);
       }
+      // R4: narration time is words at 150 words per minute
+      expect(sec.narrationSeconds).toBe(Math.max(1, Math.round((words(scriptByTitle.get(sec.beatTitle)!) / 150) * 60)));
       // R4 end to end: shots add up to the narration time
       expect(sec.shots.reduce((a, s) => a + (s.durationSec as number), 0)).toBe(sec.narrationSeconds);
     }
@@ -50,6 +72,12 @@ describe("storyboard step", () => {
     bad.sections[0].shots[0].assetType = "drone";
     const rejected = await step(id, "storyboard", { action: "save", data: bad });
     expect(rejected.status).toBe(400);
+    const huge = structuredClone(r.json.steps.storyboard.data);
+    huge.sections[0].shots[0].visual = "x".repeat(1001);
+    expect((await step(id, "storyboard", { action: "save", data: huge })).status).toBe(400);
+    const many = structuredClone(r.json.steps.storyboard.data);
+    many.sections[0].shots = Array.from({ length: 21 }, () => many.sections[0].shots[0]);
+    expect((await step(id, "storyboard", { action: "save", data: many })).status).toBe(400);
     expect(await history(id, "storyboard")).toHaveLength(1);
   });
 
@@ -81,6 +109,22 @@ describe("storyboard step", () => {
     expect((await step(id, "storyboard", { action: "approve" })).status).toBe(200);
   });
 
+  it("R6: refuses to approve a storyboard with no sections or a missing section", async () => {
+    const id = await projectWithApprovedScript();
+    const gen = await step(id, "storyboard", { action: "generate" });
+    await step(id, "storyboard", { action: "save", data: { sections: [] } });
+    const none = await step(id, "storyboard", { action: "approve" });
+    expect(none.status).toBe(400);
+    expect(none.json.error).toContain("section 1");
+    const dropped = structuredClone(gen.json.steps.storyboard.data);
+    const [gone] = dropped.sections.splice(3, 1);
+    await step(id, "storyboard", { action: "save", data: dropped });
+    const r = await step(id, "storyboard", { action: "approve" });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain("section 4");
+    expect(r.json.error).toContain(`"${gone.beatTitle}"`);
+  });
+
   it("R7: marks the storyboard out of date when the script is approved again", async () => {
     const id = await projectWithApprovedScript();
     await step(id, "storyboard", { action: "generate" });
@@ -100,7 +144,7 @@ describe("storyboard step", () => {
     try {
       const r = await step(id, "storyboard", { action: "generate" });
       expect(r.status).toBe(400);
-      expect(r.json.error).toMatch(/Ollama|model/i);
+      expect(r.json.error).toContain("Ollama (qwen3.5:4b) failed");
     } finally {
       await setSettings(allMock);
     }

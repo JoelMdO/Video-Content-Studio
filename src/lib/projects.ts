@@ -116,8 +116,17 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
     }
     if (step === "storyboard") {
       const board = STEP_SCHEMAS.storyboard.parse(JSON.parse(row.data));
-      const empty = board.sections.findIndex((sec) => sec.shots.length === 0);
-      if (empty >= 0) throw new Error(`Cannot approve: section ${empty + 1} "${board.sections[empty].beatTitle}" has no shots. Add a shot to it first.`);
+      const script = STEP_SCHEMAS.script.parse(JSON.parse(latestRow(projectId, "script")!.data));
+      for (let i = 0; i < script.sections.length; i++) {
+        const want = script.sections[i];
+        const have = board.sections[i];
+        if (!have || have.kind !== want.kind || have.beatTitle !== want.beatTitle || have.shots.length === 0) {
+          throw new Error(`Cannot approve: section ${i + 1} "${want.beatTitle}" has no shots. Add a shot to it first, or regenerate the storyboard.`);
+        }
+      }
+      if (board.sections.length !== script.sections.length) {
+        throw new Error(`Cannot approve: the storyboard has ${board.sections.length} sections but the script has ${script.sections.length}. Regenerate the storyboard.`);
+      }
     }
     // Approval is stamped as a new version so later steps can tell they were built on older input.
     db.insert(schema.stepVersions).values({ ...row, id: nanoid(12), version: row.version + 1, status: "approved", source: row.source, createdAt: Date.now() }).run();

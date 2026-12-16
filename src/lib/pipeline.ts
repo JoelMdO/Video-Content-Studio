@@ -68,19 +68,19 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
 };
 
 export const ShotSchema = z.object({
-  visual: z.string().describe("What we see on screen, one or two sentences"),
-  onScreenText: z.string().default("").describe("Text shown on screen, max 8 words, or an empty string"),
+  visual: z.string().max(1000).describe("What we see on screen, one or two sentences"),
+  onScreenText: z.string().max(200).default("").describe("Text shown on screen, max 8 words, or an empty string"),
   durationSec: z.number().min(1).max(120).describe("How long the shot lasts, in seconds"),
   assetType: z.enum(ASSET_TYPES).describe("The kind of asset needed for this shot"),
   fallback: z.boolean().optional().describe("Set by the system when the shot was built without the model"),
 });
 export const StoryboardSectionSchema = z.object({
   kind: z.enum(["bookend-open", "beat", "bookend-close"]),
-  beatTitle: z.string(),
+  beatTitle: z.string().max(200),
   narrationSeconds: z.number().min(0),
-  shots: z.array(ShotSchema),
+  shots: z.array(ShotSchema).max(20),
 });
-export const StoryboardSchema = z.object({ sections: z.array(StoryboardSectionSchema) });
+export const StoryboardSchema = z.object({ sections: z.array(StoryboardSectionSchema).max(60) });
 export type Shot = z.infer<typeof ShotSchema>;
 export type StoryboardSection = z.infer<typeof StoryboardSectionSchema>;
 export type Storyboard = z.infer<typeof StoryboardSchema>;
@@ -134,12 +134,13 @@ export function narrationSeconds(text: string) {
 /**
  * Split a section's narration time over `count` shots in whole seconds, each at least 1.
  * The parts add up to `total` (the extra seconds go to the first shots). If total < count the
- * minimum of 1s per shot wins; if a part would pass the 120s cap it is capped.
+ * minimum of 1s per shot wins. Throws if the total cannot fit under the 120s cap per shot.
  */
 export function splitDurations(total: number, count: number): number[] {
   if (count <= 0) return [];
+  if (total > 120 * count) throw new Error(`${total}s cannot be split into ${count} shots of at most 120s.`);
   const whole = Math.max(count, Math.round(total));
   const base = Math.floor(whole / count);
   const extra = whole - base * count;
-  return Array.from({ length: count }, (_, i) => Math.min(120, base + (i < extra ? 1 : 0)));
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
 }

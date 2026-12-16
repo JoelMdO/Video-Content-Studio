@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { ASSET_TYPES, ASSET_TYPE_LABELS, type AssetType, type Shot, type Storyboard } from "@/lib/pipeline";
 
 type Props = { value: Storyboard; onChange: (v: Storyboard) => void };
@@ -8,6 +9,23 @@ const NEW_SHOT: Shot = { visual: "", onScreenText: "", durationSec: 3, assetType
 function fmt(sec: number) {
   const s = Math.round(sec);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Keeps the raw text while typing; clamps to 1-120 when the field loses focus. */
+function DurationInput({ value, onCommit }: { value: number; onCommit: (n: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = (raw: string) => {
+    const n = Number(raw);
+    if (raw.trim() !== "" && Number.isFinite(n)) onCommit(Math.min(120, Math.max(1, n)));
+  };
+  return (
+    <input
+      className="field text-xs" type="number" min={1} max={120} aria-label="Duration in seconds"
+      value={text ?? value}
+      onChange={(e) => { setText(e.target.value); commit(e.target.value); }}
+      onBlur={() => setText(null)}
+    />
+  );
 }
 
 /** One column per script section, one card per shot. Shot time is shown next to the narration time. */
@@ -74,11 +92,7 @@ export function StoryboardBoard({ value, onChange }: Props) {
                     <div className="grid grid-cols-[80px_1fr] gap-2">
                       <div>
                         <label className="label">Seconds</label>
-                        <input
-                          className="field text-xs" type="number" min={1} max={120} aria-label="Duration in seconds"
-                          value={shot.durationSec}
-                          onChange={(e) => upd({ durationSec: Math.min(120, Math.max(1, Number(e.target.value) || 1)) })}
-                        />
+                        <DurationInput value={shot.durationSec} onCommit={(n) => upd({ durationSec: n })} />
                       </div>
                       <div>
                         <label className="label">Asset</label>
