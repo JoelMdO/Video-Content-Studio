@@ -5,7 +5,7 @@ import type { StepKey } from "@/lib/pipeline";
 import type { AiStep } from "@/lib/settings";
 import { errorResponse } from "../../../../_util";
 
-const StepParam = z.enum(["article", "narrative", "beats", "hooks", "script"]);
+const StepParam = z.enum(["article", "narrative", "beats", "hooks", "script", "storyboard"]);
 
 /** History of a step, newest first. */
 export async function GET(_req: Request, ctx: RouteContext<"/api/projects/[id]/steps/[step]">) {

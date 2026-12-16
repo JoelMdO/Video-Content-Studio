@@ -2,7 +2,8 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { LATER_PHASES, PHASE1_STEPS, type StepKey } from "@/lib/pipeline";
+import { ALL_STEPS, LATER_PHASES, PHASE1_STEPS, PHASE2_STEPS, type StepKey } from "@/lib/pipeline";
+import { StoryboardBoard } from "./StoryboardBoard";
 import { ArticleEditor, BeatsEditor, HooksEditor, NarrativeEditor, ScriptEditor } from "./editors";
 
 type StepState = {
@@ -32,8 +33,8 @@ export function Workspace() {
         setProject(d.project);
         setSteps(d.steps);
         // open the first step that is not approved yet
-        const next = PHASE1_STEPS.find((x) => d.steps[x.key]?.status !== "approved");
-        setActive(next?.key || "script");
+        const next = ALL_STEPS.find((x) => d.steps[x.key]?.status !== "approved");
+        setActive(next?.key || "storyboard");
       })
       .catch((e) => !cancelled && setError(e.message));
     return () => { cancelled = true; };
@@ -51,10 +52,10 @@ export function Workspace() {
     return () => clearInterval(t);
   }, [started]);
 
-  const idx = PHASE1_STEPS.findIndex((s) => s.key === active);
-  const prevKey = idx > 0 ? PHASE1_STEPS[idx - 1].key : null;
+  const idx = ALL_STEPS.findIndex((s) => s.key === active);
+  const prevKey = idx > 0 ? ALL_STEPS[idx - 1].key : null;
   const unlocked = !prevKey || steps[prevKey]?.status === "approved";
-  const meta = PHASE1_STEPS[idx];
+  const meta = ALL_STEPS[idx];
 
   async function act(action: "generate" | "save" | "approve" | "unapprove") {
     setError("");
@@ -71,7 +72,7 @@ export function Workspace() {
       setSteps(d.steps);
       setEdits(null);
       if (action === "approve") {
-        const next = PHASE1_STEPS[idx + 1];
+        const next = ALL_STEPS[idx + 1];
         if (next) setActive(next.key);
       }
     } catch (e) {
@@ -101,6 +102,7 @@ export function Workspace() {
       case "beats": return <BeatsEditor {...props} />;
       case "hooks": return <HooksEditor {...props} />;
       case "script": return <ScriptEditor {...props} title={project?.title || "script"} />;
+      case "storyboard": return <StoryboardBoard {...props} />;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, draft, editKey, project?.title]);
@@ -110,27 +112,33 @@ export function Workspace() {
   return (
     <div className="grid gap-8 md:grid-cols-[230px_1fr]">
       <aside className="space-y-6 text-sm">
-        <div>
-          <div className="label">Phase 1: Narrative</div>
-          <ol className="space-y-1">
-            {PHASE1_STEPS.map((s, i) => {
-              const st = steps[s.key];
-              const prev = i > 0 ? steps[PHASE1_STEPS[i - 1].key] : undefined;
-              const open = i === 0 || prev?.status === "approved";
-              return (
-                <li key={s.key}>
-                  <button
-                    onClick={() => setActive(s.key)}
-                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active === s.key ? "bg-stone-900 text-white" : open ? "hover:bg-stone-200/60" : "text-stone-400"}`}
-                  >
-                    <StatusDot status={st?.status} stale={st?.stale} />
-                    <span>{s.label}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
+        {[
+          { label: "Phase 1: Narrative", steps: PHASE1_STEPS },
+          { label: "Phase 2: Visual planning", steps: PHASE2_STEPS },
+        ].map((group) => (
+          <div key={group.label}>
+            <div className="label">{group.label}</div>
+            <ol className="space-y-1">
+              {group.steps.map((s) => {
+                const st = steps[s.key];
+                const i = ALL_STEPS.findIndex((x) => x.key === s.key);
+                const prev = i > 0 ? steps[ALL_STEPS[i - 1].key] : undefined;
+                const open = i === 0 || prev?.status === "approved";
+                return (
+                  <li key={s.key}>
+                    <button
+                      onClick={() => setActive(s.key)}
+                      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active === s.key ? "bg-stone-900 text-white" : open ? "hover:bg-stone-200/60" : "text-stone-400"}`}
+                    >
+                      <StatusDot status={st?.status} stale={st?.stale} />
+                      <span>{s.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        ))}
         {LATER_PHASES.map((p) => (
           <div key={p.label} className="text-stone-400">
             <div className="label !text-stone-400">{p.label}</div>
@@ -190,7 +198,7 @@ export function Workspace() {
         ) : !current ? (
           <div className="card text-sm text-stone-600">
             {busy === "generate"
-              ? "Working… A small local model can take a minute or more; the script makes one call per section."
+              ? "Working… A small local model can take a minute or more; the script and storyboard make one call per section."
               : "Nothing here yet. Click Generate with AI to draft this step."}
           </div>
         ) : (
