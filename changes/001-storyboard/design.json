@@ -459,7 +459,8 @@
       "title": "Approval passes when storyboard sections are missing or empty list",
       "file": "src/lib/projects.ts",
       "status": "fixed",
-      "fix": "Approval now checks every script section has a matching storyboard section (index, kind, title) with a shot, and the section counts match. Tests: R6 no-sections / dropped-section."
+      "fix": "Approval now checks every script section has a matching storyboard section (index, kind, title) with a shot, and the section counts match. Tests: R6 no-sections / dropped-section.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
     },
     {
       "id": "F2",
@@ -468,7 +469,8 @@
       "title": "120 s cap breaks shot time = narration time for long sections",
       "file": "src/lib/pipeline.ts",
       "status": "fixed",
-      "fix": "splitDurations throws above 120s per shot; buildSectionShots adds flagged continuation shots so count >= ceil(seconds/120). Unit tests: 300s section sums to 300, splitDurations(300,1) throws, empty-answer fallback."
+      "fix": "splitDurations throws above 120s per shot; buildSectionShots adds flagged continuation shots so count >= ceil(seconds/120). Unit tests: 300s section sums to 300, splitDurations(300,1) throws, empty-answer fallback.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
     },
     {
       "id": "F3",
@@ -477,7 +479,8 @@
       "title": "'clear error' is not testable; error must name the provider",
       "file": "changes/001-storyboard/design.json",
       "status": "fixed",
-      "fix": "Storyboard generation errors read 'Ollama (model) failed: ...' (Claude/Mock likewise). R8 test asserts 'Ollama (qwen3.5:4b) failed'."
+      "fix": "Storyboard generation errors read 'Ollama (model) failed: ...' (Claude/Mock likewise). R8 test asserts 'Ollama (qwen3.5:4b) failed'.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
     },
     {
       "id": "F4",
@@ -486,7 +489,8 @@
       "title": "Tests never check the 150 words per minute pace",
       "file": "tests/storyboard.int.test.ts",
       "status": "fixed",
-      "fix": "R3/R4 integration test asserts narrationSeconds = max(1, round(words/150*60)) per section; unit case 150 words = 60s."
+      "fix": "R3/R4 integration test asserts narrationSeconds = max(1, round(words/150*60)) per section; unit case 150 words = 60s.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
     },
     {
       "id": "F5",
@@ -495,7 +499,8 @@
       "title": "R1 test misses a draft or un-approved script",
       "file": "tests/storyboard.int.test.ts",
       "status": "fixed",
-      "fix": "New R1 test: unapprove script after generating; generate/save/approve each 400 with specific messages, history unchanged."
+      "fix": "New R1 test: unapprove script after generating; generate/save/approve each 400 with specific messages, history unchanged.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
     },
     {
       "id": "F6",
@@ -504,7 +509,8 @@
       "title": "No size limits on storyboard text and lists",
       "file": "src/lib/pipeline.ts",
       "status": "fixed",
-      "fix": "Max lengths: visual 1000, onScreenText 200, beatTitle 200, 20 shots per section, 60 sections. R3 integration test rejects oversized saves."
+      "fix": "Max lengths: visual 1000, onScreenText 200, beatTitle 200, 20 shots per section, 60 sections. R3 integration test rejects oversized saves.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
     },
     {
       "id": "F7",
@@ -513,7 +519,8 @@
       "title": "Clearing the duration field jumps to 1 while typing",
       "file": "src/components/StoryboardBoard.tsx",
       "status": "fixed",
-      "fix": "DurationInput keeps raw text while typing, clamps 1-120 on blur; e2e checks clearing and clamping."
+      "fix": "DurationInput keeps raw text while typing, clamps 1-120 on blur; e2e checks clearing and clamping.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
     },
     {
       "id": "F8",
@@ -522,7 +529,32 @@
       "title": "Vitest config ESM warning",
       "file": "vitest.config.ts",
       "status": "fixed",
-      "fix": "Renamed to vitest.config.mts using import.meta.dirname."
+      "fix": "Renamed to vitest.config.mts using import.meta.dirname.",
+      "rechecked": "fixed (reviewer re-check 2026-12-16)"
+    },
+    {
+      "id": "F9",
+      "severity": "minor",
+      "requirement": "R8",
+      "title": "Long AI text fails the whole generation and the error blames the provider",
+      "file": "src/lib/ai/generate.ts",
+      "status": "open"
+    },
+    {
+      "id": "F10",
+      "severity": "minor",
+      "requirement": "R10",
+      "title": "Continuation shots show the 'model gave no shot' banner",
+      "file": "src/components/StoryboardBoard.tsx",
+      "status": "open"
+    },
+    {
+      "id": "F11",
+      "severity": "minor",
+      "requirement": "R6",
+      "title": "Approval error says 'has no shots' when the section no longer matches the script",
+      "file": "src/lib/projects.ts",
+      "status": "open"
     }
   ],
   "timeline": [
@@ -549,6 +581,18 @@
       "step": "review",
       "start": "2026-12-16T19:46:00Z",
       "end": "2026-12-16T20:10:00Z"
+    },
+    {
+      "agent": "builder",
+      "step": "fix F1-F8",
+      "start": "2026-12-16T20:15:00Z",
+      "end": "2026-12-16T20:35:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "re-check F1-F8",
+      "start": "2026-12-16T20:37:00Z",
+      "end": "2026-12-16T20:45:00Z"
     }
   ],
   "review_security_checks": "All pass except: input size limits (F6, minor) and empty-section approval (F1). SQLITE_BUSY on a fresh DATA_DIR during build is pre-existing from Phase 1 (src/lib/db/index.ts), not in this change."
