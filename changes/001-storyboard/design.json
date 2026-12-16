@@ -252,7 +252,7 @@
       "id": "T1",
       "title": "Test setup: Vitest with a throwaway DATA_DIR and the mock provider; pnpm test script",
       "delivers": [],
-      "done": false
+      "done": true
     },
     {
       "id": "T2",
@@ -333,7 +333,28 @@
     "notes": "Approved as proposed. Joel made the first commit on main himself (A1 done)."
   },
   "changes_after_approval": [],
-  "implementation": [],
+  "implementation": [
+    {
+      "path": "vitest.config.ts",
+      "component": "",
+      "what": "Vitest config (node, alias, setup file)"
+    },
+    {
+      "path": "tests/setup.ts",
+      "component": "",
+      "what": "Throwaway DATA_DIR, mock provider, closed Ollama port, next/server stub"
+    },
+    {
+      "path": "playwright.config.ts",
+      "component": "",
+      "what": "Playwright config starting next dev with mock provider and temp DATA_DIR"
+    },
+    {
+      "path": "package.json",
+      "component": "",
+      "what": "vitest and playwright dev deps, test and test:e2e scripts"
+    }
+  ],
   "review": [],
   "timeline": [
     {
