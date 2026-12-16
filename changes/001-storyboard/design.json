@@ -408,6 +408,11 @@
       "path": "src/app/api/settings/route.ts",
       "component": "settings_api",
       "what": "Accept storyboard model in settings body"
+    },
+    {
+      "path": "src/components/SettingsForm.tsx",
+      "component": "settings_ui",
+      "what": "Storyboard row: model choice and editable instructions"
     }
   ],
   "review": [],
