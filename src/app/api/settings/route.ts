@@ -11,7 +11,7 @@ export async function GET() {
 
 const Choice = z.object({ provider: z.enum(["ollama", "anthropic", "mock"]), model: z.string().min(1) });
 const Body = z.object({
-  models: z.object({ narrative: Choice, beats: Choice, hooks: Choice, script: Choice }),
+  models: z.object({ narrative: Choice, beats: Choice, hooks: Choice, script: Choice, storyboard: Choice }),
   prompts: z.record(z.string(), z.string()),
 });
 

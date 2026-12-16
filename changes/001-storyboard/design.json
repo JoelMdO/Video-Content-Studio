@@ -262,7 +262,7 @@
         "R4",
         "R7"
       ],
-      "done": false
+      "done": true
     },
     {
       "id": "T3",
@@ -272,7 +272,7 @@
         "R4",
         "R8"
       ],
-      "done": false
+      "done": true
     },
     {
       "id": "T4",
@@ -282,7 +282,7 @@
         "R5",
         "R6"
       ],
-      "done": false
+      "done": true
     },
     {
       "id": "T5",
@@ -290,7 +290,7 @@
       "delivers": [
         "R9"
       ],
-      "done": false
+      "done": true
     },
     {
       "id": "T6",
@@ -353,6 +353,61 @@
       "path": "package.json",
       "component": "",
       "what": "vitest and playwright dev deps, test and test:e2e scripts"
+    },
+    {
+      "path": "src/lib/pipeline.ts",
+      "component": "pipeline",
+      "what": "Storyboard schema, asset types, Phase 2 step, previousStep over all steps, duration helpers"
+    },
+    {
+      "path": "src/lib/settings.ts",
+      "component": "projects_lib",
+      "what": "Default model for the storyboard step"
+    },
+    {
+      "path": "src/lib/pipeline.test.ts",
+      "component": "",
+      "what": "Unit tests: schema (R3) and duration split (R4)"
+    },
+    {
+      "path": "src/lib/ai/generate.ts",
+      "component": "generate",
+      "what": "generateStoryboard: one call per section, system-set durations, fallback shot"
+    },
+    {
+      "path": "src/lib/ai/prompts.ts",
+      "component": "generate",
+      "what": "Default storyboard instructions"
+    },
+    {
+      "path": "src/lib/ai/mock.ts",
+      "component": "generate",
+      "what": "Mock shots per section"
+    },
+    {
+      "path": "tests/helpers.ts",
+      "component": "",
+      "what": "Route-calling helpers for integration tests"
+    },
+    {
+      "path": "src/lib/projects.ts",
+      "component": "projects_lib",
+      "what": "Storyboard gating on approved script, empty-section approval refusal, runStep wiring"
+    },
+    {
+      "path": "src/app/api/projects/[id]/steps/[step]/route.ts",
+      "component": "steps_api",
+      "what": "Allow storyboard in the step allow-list"
+    },
+    {
+      "path": "tests/storyboard.int.test.ts",
+      "component": "",
+      "what": "Integration tests R1,R2,R3,R5,R6,R7,R8,R9"
+    },
+    {
+      "path": "src/app/api/settings/route.ts",
+      "component": "settings_api",
+      "what": "Accept storyboard model in settings body"
     }
   ],
   "review": [],

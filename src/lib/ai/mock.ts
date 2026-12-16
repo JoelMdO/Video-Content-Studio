@@ -41,5 +41,15 @@ export function mockOutput(step: AiStep, prompt: string): unknown {
         onScreenText: `Section ${m?.[1] ?? "?"}`,
       };
     }
+    case "storyboard": {
+      const m = prompt.match(/Section (\d+) of (\d+)/);
+      const n = m?.[1] ?? "?";
+      return {
+        shots: [
+          { visual: `Mock wide shot that opens section ${n}.`, onScreenText: `Section ${n}`, assetType: "b-roll" },
+          { visual: `Mock close-up that supports section ${n}.`, onScreenText: "", assetType: "generated-image" },
+        ],
+      };
+    }
   }
 }

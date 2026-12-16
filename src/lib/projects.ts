@@ -1,9 +1,9 @@
 import { and, desc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, schema } from "./db";
-import { PHASE1_STEPS, STEP_SCHEMAS, previousStep, type Article, type Beats, type Hooks, type Narrative, type StepKey } from "./pipeline";
+import { ALL_STEPS, STEP_SCHEMAS, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
 import { getSettings, type AiStep } from "./settings";
-import { generateBeats, generateHooks, generateNarrative, generateScript } from "./ai/generate";
+import { generateBeats, generateHooks, generateNarrative, generateScript, generateStoryboard } from "./ai/generate";
 
 export type StepState = {
   step: StepKey;
@@ -50,7 +50,7 @@ function latestRow(projectId: string, step: StepKey) {
 
 export function getSteps(projectId: string): Partial<Record<StepKey, StepState>> {
   const out: Partial<Record<StepKey, StepState>> = {};
-  for (const s of PHASE1_STEPS) {
+  for (const s of ALL_STEPS) {
     const row = latestRow(projectId, s.key);
     if (!row) continue;
     out[s.key] = {
@@ -65,7 +65,7 @@ export function getSteps(projectId: string): Partial<Record<StepKey, StepState>>
       stale: false,
     };
   }
-  for (const s of PHASE1_STEPS) {
+  for (const s of ALL_STEPS) {
     const prev = previousStep(s.key);
     const cur = out[s.key];
     const up = prev ? out[prev] : undefined;
@@ -81,7 +81,14 @@ export function getStepHistory(projectId: string, step: StepKey) {
     .map((r) => ({ version: r.version, status: r.status, source: r.source, model: r.model, createdAt: r.createdAt, data: JSON.parse(r.data) }));
 }
 
+/** Phase 2 only works on an approved script. Checked on the server, not just in the UI. */
+function requireApprovedScript(projectId: string) {
+  const up = latestRow(projectId, "script");
+  if (!up || up.status !== "approved") throw new Error("Approve the script first: the storyboard is built from the approved script.");
+}
+
 export function saveStep(projectId: string, step: StepKey, data: unknown, source: "ai" | "edit" | "import", meta?: { model?: string; prompt?: string }) {
+  if (step === "storyboard") requireApprovedScript(projectId);
   const parsed = STEP_SCHEMAS[step].parse(data);
   const prev = latestRow(projectId, step);
   const version = (prev?.version || 0) + 1;
@@ -98,6 +105,7 @@ export function saveStep(projectId: string, step: StepKey, data: unknown, source
 }
 
 export function setStepStatus(projectId: string, step: StepKey, status: "draft" | "approved") {
+  if (step === "storyboard" && status === "approved") requireApprovedScript(projectId);
   const row = latestRow(projectId, step);
   if (!row) throw new Error("Nothing to approve yet.");
   if (status === "approved") {
@@ -105,6 +113,11 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
     if (prev) {
       const up = latestRow(projectId, prev);
       if (!up || up.status !== "approved") throw new Error("Approve the previous step first.");
+    }
+    if (step === "storyboard") {
+      const board = STEP_SCHEMAS.storyboard.parse(JSON.parse(row.data));
+      const empty = board.sections.findIndex((sec) => sec.shots.length === 0);
+      if (empty >= 0) throw new Error(`Cannot approve: section ${empty + 1} "${board.sections[empty].beatTitle}" has no shots. Add a shot to it first.`);
     }
     // Approval is stamped as a new version so later steps can tell they were built on older input.
     db.insert(schema.stepVersions).values({ ...row, id: nanoid(12), version: row.version + 1, status: "approved", source: row.source, createdAt: Date.now() }).run();
@@ -128,12 +141,14 @@ export async function runStep(projectId: string, step: AiStep) {
     narrative: steps.narrative?.data as Narrative | undefined,
     beats: steps.beats?.data as Beats | undefined,
     hooks: steps.hooks?.data as Hooks | undefined,
+    script: steps.script?.data as Script | undefined,
     instructions: settings.prompts[step],
   };
   const result =
     step === "narrative" ? await generateNarrative(choice, ctx)
     : step === "beats" ? await generateBeats(choice, ctx)
     : step === "hooks" ? await generateHooks(choice, ctx)
+    : step === "storyboard" ? await generateStoryboard(choice, ctx)
     : await generateScript(choice, ctx);
   saveStep(projectId, step, result.data, "ai", { model: result.model, prompt: result.prompt });
   return getSteps(projectId)[step];

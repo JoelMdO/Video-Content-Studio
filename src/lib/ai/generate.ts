@@ -4,8 +4,10 @@ import { getModel } from "./router";
 import { DEFAULT_PROMPTS, LANGUAGE_NAMES } from "./prompts";
 import type { ModelChoice, AiStep } from "../settings";
 import {
-  BeatsSchema, HooksSchema, NarrativeSchema, ScriptSectionSchema,
+  BeatsSchema, HooksSchema, NarrativeSchema, ScriptSectionSchema, ShotSchema,
+  narrationSeconds, splitDurations,
   type Article, type Beats, type Hooks, type Narrative, type Script, type ScriptSection,
+  type Shot, type Storyboard, type StoryboardSection,
 } from "../pipeline";
 import { z as zod } from "zod";
 import { mockOutput } from "./mock";
@@ -17,6 +19,7 @@ type Ctx = {
   narrative?: Narrative;
   beats?: Beats;
   hooks?: Hooks;
+  script?: Script;
   instructions?: string;
 };
 
@@ -118,6 +121,55 @@ export async function generateScript(
     const out = await structured(choice, SectionGen, system, prompt, "script");
     sections.push({ kind: p.kind, beatTitle: p.beatTitle, narration: out.narration.trim(), onScreenText: out.onScreenText.trim() });
     onProgress?.(i + 1, plan.length);
+  }
+  return { data: { sections }, prompt: system, model: label(choice) };
+}
+
+const MAX_SHOTS = 4;
+const ShotGen = ShotSchema.pick({ visual: true, onScreenText: true, assetType: true });
+const SectionShotsGen = zod.object({ shots: zod.array(ShotGen) });
+
+/** A shot built from the script itself, used when the model gives nothing usable for a section. */
+function fallbackShot(section: ScriptSection): Omit<Shot, "durationSec"> {
+  const first = section.narration.split(/(?<=[.!?])\s+/)[0]?.trim() || section.beatTitle;
+  return {
+    visual: first.length > 200 ? `${first.slice(0, 197)}...` : first,
+    onScreenText: section.onScreenText,
+    assetType: "b-roll",
+    fallback: true,
+  };
+}
+
+/** One call per script section. Durations are set by the system so shots add up to the narration time. */
+export async function generateStoryboard(
+  choice: ModelChoice,
+  ctx: Ctx,
+  onProgress?: (done: number, total: number) => void,
+): Promise<GenResult<Storyboard>> {
+  const system = `${ctx.instructions || DEFAULT_PROMPTS.storyboard}\n${langLine(ctx.language)}`;
+  const script = ctx.script!.sections;
+  const bookend = ctx.hooks ? (ctx.hooks.bookends[ctx.hooks.selectedBookend] || ctx.hooks.bookends[0]) : undefined;
+  const sections: StoryboardSection[] = [];
+  for (let i = 0; i < script.length; i++) {
+    const sec = script[i];
+    const seconds = narrationSeconds(sec.narration);
+    const frame = bookend && sec.kind !== "beat" ? `\nBookend frame: ${bookend.concept}` : "";
+    const prompt = `Video: ${ctx.article.title}${frame}\n\n<script_section>\nSection ${i + 1} of ${script.length} (${sec.kind}: ${sec.beatTitle}). About ${seconds} seconds of narration.\nNarration: ${sec.narration}\nOn-screen text: ${sec.onScreenText}\n</script_section>`;
+    const out = await structured(choice, SectionShotsGen, system, prompt, "storyboard");
+    // keep usable shots only, at most MAX_SHOTS and never more than one per second of narration
+    let shots: Omit<Shot, "durationSec">[] = out.shots
+      .filter((s) => s.visual.trim())
+      .slice(0, Math.min(MAX_SHOTS, seconds))
+      .map((s) => ({ visual: s.visual.trim(), onScreenText: s.onScreenText.trim(), assetType: s.assetType }));
+    if (shots.length === 0) shots = [fallbackShot(sec)];
+    const durations = splitDurations(seconds, shots.length);
+    sections.push({
+      kind: sec.kind,
+      beatTitle: sec.beatTitle,
+      narrationSeconds: seconds,
+      shots: shots.map((s, k) => ({ ...s, durationSec: durations[k] })),
+    });
+    onProgress?.(i + 1, script.length);
   }
   return { data: { sections }, prompt: system, model: label(choice) };
 }
