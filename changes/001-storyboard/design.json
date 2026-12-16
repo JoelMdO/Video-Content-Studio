@@ -304,7 +304,7 @@
       "id": "T7",
       "title": "README and spec: Phase 2 how-to, build plan step 2 marked done",
       "delivers": [],
-      "done": false
+      "done": true
     }
   ],
   "test_plan": {
@@ -428,6 +428,16 @@
       "path": "playwright.config.ts",
       "component": "",
       "what": "Longer expect timeout for dev compile"
+    },
+    {
+      "path": "README.md",
+      "component": "",
+      "what": "Phase 2 how-to and test commands"
+    },
+    {
+      "path": "specs/Blog to Video Studio Product Spec.md",
+      "component": "",
+      "what": "Build plan step 2 marked built, pending review"
     }
   ],
   "review": [],
