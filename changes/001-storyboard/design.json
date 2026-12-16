@@ -538,7 +538,8 @@
       "requirement": "R8",
       "title": "Long AI text fails the whole generation and the error blames the provider",
       "file": "src/lib/ai/generate.ts",
-      "status": "open"
+      "status": "fixed",
+      "fix": "Model answers parse with a limit-free schema; buildSectionShots trims visual to 1000, onScreenText to 200, beatTitle to 200. Only the model call is wrapped with the provider prefix. Unit test: 1500-char visual trimmed to 1000."
     },
     {
       "id": "F10",
@@ -546,7 +547,8 @@
       "requirement": "R10",
       "title": "Continuation shots show the 'model gave no shot' banner",
       "file": "src/components/StoryboardBoard.tsx",
-      "status": "open"
+      "status": "fixed",
+      "fix": "Continuation shots carry continuation: true (optional in schema) with their own board note; fallback only for an empty model answer. Unit test asserts the flag."
     },
     {
       "id": "F11",
@@ -554,7 +556,8 @@
       "requirement": "R6",
       "title": "Approval error says 'has no shots' when the section no longer matches the script",
       "file": "src/lib/projects.ts",
-      "status": "open"
+      "status": "fixed",
+      "fix": "Approval says 'does not match the script; regenerate the storyboard' for missing/renamed/kind-mismatched sections and 'has no shots' only for an empty list. Integration test with a renamed beat after re-approving the script."
     }
   ],
   "timeline": [

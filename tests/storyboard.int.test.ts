@@ -125,6 +125,20 @@ describe("storyboard step", () => {
     expect(r.json.error).toContain(`"${gone.beatTitle}"`);
   });
 
+  it("R6: refuses to approve when the script changed and a section no longer matches", async () => {
+    const id = await projectWithApprovedScript();
+    const gen = await step(id, "storyboard", { action: "generate" });
+    const script = structuredClone((await history(id, "script"))[0].data);
+    script.sections[1].beatTitle = "Renamed beat";
+    await step(id, "script", { action: "unapprove" });
+    await step(id, "script", { action: "save", data: script });
+    await step(id, "script", { action: "approve" });
+    const r = await step(id, "storyboard", { action: "approve" });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain('section 2 "Renamed beat" does not match the script');
+    expect(gen.status).toBe(200);
+  });
+
   it("R7: marks the storyboard out of date when the script is approved again", async () => {
     const id = await projectWithApprovedScript();
     await step(id, "storyboard", { action: "generate" });

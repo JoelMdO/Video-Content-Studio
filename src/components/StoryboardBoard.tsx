@@ -78,6 +78,9 @@ export function StoryboardBoard({ value, onChange }: Props) {
                         <button className="btn-ghost !px-2 !py-0.5 text-red-700" aria-label="Delete shot" title="Delete" onClick={() => setShots(i, sec.shots.filter((_, j) => j !== k))}>×</button>
                       </div>
                     </div>
+                    {shot.continuation && (
+                      <div className="rounded bg-sky-50 px-2 py-1 text-xs text-sky-900">Continues the previous shot so no shot runs over 120 s.</div>
+                    )}
                     {shot.fallback && (
                       <div className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">Built from the script: the model gave no shot for this section.</div>
                     )}

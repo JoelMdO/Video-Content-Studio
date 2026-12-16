@@ -72,6 +72,7 @@ export const ShotSchema = z.object({
   onScreenText: z.string().max(200).default("").describe("Text shown on screen, max 8 words, or an empty string"),
   durationSec: z.number().min(1).max(120).describe("How long the shot lasts, in seconds"),
   assetType: z.enum(ASSET_TYPES).describe("The kind of asset needed for this shot"),
+  continuation: z.boolean().optional().describe("Set by the system on a shot that continues the previous one so no shot runs over 120 s"),
   fallback: z.boolean().optional().describe("Set by the system when the shot was built without the model"),
 });
 export const StoryboardSectionSchema = z.object({

@@ -126,7 +126,8 @@ export async function generateScript(
 }
 
 const MAX_SHOTS = 4;
-const ShotGen = ShotSchema.pick({ visual: true, onScreenText: true, assetType: true });
+// No length limits here: the model's long answers are trimmed by buildSectionShots instead of failing.
+const ShotGen = zod.object({ visual: zod.string(), onScreenText: zod.string().default(""), assetType: ShotSchema.shape.assetType });
 const SectionShotsGen = zod.object({ shots: zod.array(ShotGen) });
 
 /** A shot built from the script itself, used when the model gives nothing usable for a section. */
@@ -134,7 +135,7 @@ function fallbackShot(section: ScriptSection): Omit<Shot, "durationSec"> {
   const first = section.narration.split(/(?<=[.!?])\s+/)[0]?.trim() || section.beatTitle;
   return {
     visual: first.length > 200 ? `${first.slice(0, 197)}...` : first,
-    onScreenText: section.onScreenText,
+    onScreenText: section.onScreenText.slice(0, 200),
     assetType: "b-roll",
     fallback: true,
   };
@@ -145,7 +146,7 @@ const PROVIDER_NAMES = { ollama: "Ollama", anthropic: "Claude", mock: "Mock" } a
 /**
  * Turns the model's answer for one section into final shots with durations that add up to `seconds`.
  * Empty answer -> one fallback shot from the script. Long sections get extra flagged shots
- * (continuing the last visual) so no shot passes 120s.
+ * (continuing the last visual, flagged continuation) so no shot passes 120s.
  */
 export function buildSectionShots(
   sec: ScriptSection,
@@ -156,11 +157,11 @@ export function buildSectionShots(
   let shots: Omit<Shot, "durationSec">[] = aiShots
     .filter((s) => s.visual.trim())
     .slice(0, Math.max(needed, Math.min(MAX_SHOTS, seconds)))
-    .map((s) => ({ visual: s.visual.trim(), onScreenText: s.onScreenText.trim(), assetType: s.assetType }));
+    .map((s) => ({ visual: s.visual.trim().slice(0, 1000), onScreenText: s.onScreenText.trim().slice(0, 200), assetType: s.assetType }));
   if (shots.length === 0) shots = [fallbackShot(sec)];
   while (shots.length < needed) {
     const last = shots[shots.length - 1];
-    shots.push({ visual: last.visual, onScreenText: "", assetType: last.assetType, fallback: true });
+    shots.push({ visual: last.visual, onScreenText: "", assetType: last.assetType, continuation: true });
   }
   const durations = splitDurations(seconds, shots.length);
   return shots.map((s, k) => ({ ...s, durationSec: durations[k] }));
@@ -187,7 +188,7 @@ export async function generateStoryboard(
     const shots = buildSectionShots(sec, out.shots, seconds);
     sections.push({
       kind: sec.kind,
-      beatTitle: sec.beatTitle,
+      beatTitle: sec.beatTitle.slice(0, 200),
       narrationSeconds: seconds,
       shots,
     });

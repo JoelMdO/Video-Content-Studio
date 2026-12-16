@@ -49,12 +49,23 @@ describe("narration pace and long sections", () => {
     expect(shots.length).toBeGreaterThanOrEqual(3);
     expect(shots.reduce((a, s) => a + s.durationSec, 0)).toBe(300);
     expect(Math.max(...shots.map((s) => s.durationSec))).toBeLessThanOrEqual(120);
-    expect(shots.slice(1).every((s) => s.fallback)).toBe(true);
+    expect(shots.slice(1).every((s) => s.continuation && !s.fallback)).toBe(true);
+    expect(shots[0].continuation).toBeUndefined();
   });
 
   it("R2: an empty model answer gives one flagged fallback shot from the script", () => {
     const section = { kind: "beat" as const, beatTitle: "T", narration: "First sentence here. Second one.", onScreenText: "Shown" };
     const shots = buildSectionShots(section, [{ visual: "  ", onScreenText: "", assetType: "stock" as const }], 12);
     expect(shots).toEqual([{ visual: "First sentence here.", onScreenText: "Shown", assetType: "b-roll", fallback: true, durationSec: 12 }]);
+  });
+});
+
+describe("long model answers", () => {
+  it("R8: a 1500-character visual is trimmed to 1000 and still passes the schema", () => {
+    const section = { kind: "beat" as const, beatTitle: "T", narration: "n", onScreenText: "" };
+    const shots = buildSectionShots(section, [{ visual: "v".repeat(1500), onScreenText: "o".repeat(300), assetType: "stock" as const }], 6);
+    expect(shots[0].visual).toHaveLength(1000);
+    expect(shots[0].onScreenText).toHaveLength(200);
+    expect(() => StoryboardSchema.parse({ sections: [{ kind: "beat", beatTitle: "T", narrationSeconds: 6, shots }] })).not.toThrow();
   });
 });

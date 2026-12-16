@@ -120,9 +120,11 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
       for (let i = 0; i < script.sections.length; i++) {
         const want = script.sections[i];
         const have = board.sections[i];
-        if (!have || have.kind !== want.kind || have.beatTitle !== want.beatTitle || have.shots.length === 0) {
-          throw new Error(`Cannot approve: section ${i + 1} "${want.beatTitle}" has no shots. Add a shot to it first, or regenerate the storyboard.`);
+        const title = want.beatTitle.slice(0, 200);
+        if (!have || have.kind !== want.kind || have.beatTitle !== title) {
+          throw new Error(`Cannot approve: section ${i + 1} "${title}" does not match the script; regenerate the storyboard.`);
         }
+        if (have.shots.length === 0) throw new Error(`Cannot approve: section ${i + 1} "${title}" has no shots. Add a shot to it first.`);
       }
       if (board.sections.length !== script.sections.length) {
         throw new Error(`Cannot approve: the storyboard has ${board.sections.length} sections but the script has ${script.sections.length}. Regenerate the storyboard.`);
