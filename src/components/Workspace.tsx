@@ -1,0 +1,207 @@
+"use client";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "./api";
+import { LATER_PHASES, PHASE1_STEPS, type StepKey } from "@/lib/pipeline";
+import { ArticleEditor, BeatsEditor, HooksEditor, NarrativeEditor, ScriptEditor } from "./editors";
+
+type StepState = {
+  step: StepKey; version: number; status: "draft" | "approved"; data: unknown;
+  source: string; model: string | null; createdAt: number; stale: boolean;
+};
+type Project = { id: string; title: string; sourceUrl: string | null; language: string };
+type Steps = Partial<Record<StepKey, StepState>>;
+
+export function Workspace() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [project, setProject] = useState<Project | null>(null);
+  const [steps, setSteps] = useState<Steps>({});
+  const [active, setActive] = useState<StepKey>("article");
+  const [edits, setEdits] = useState<{ key: string; data: unknown } | null>(null);
+  const [busy, setBusy] = useState<"" | "generate" | "save" | "approve">("");
+  const [error, setError] = useState("");
+  const [started, setStarted] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ project: Project; steps: Steps }>(`/api/projects/${id}`)
+      .then((d) => {
+        if (cancelled) return;
+        setProject(d.project);
+        setSteps(d.steps);
+        // open the first step that is not approved yet
+        const next = PHASE1_STEPS.find((x) => d.steps[x.key]?.status !== "approved");
+        setActive(next?.key || "script");
+      })
+      .catch((e) => !cancelled && setError(e.message));
+    return () => { cancelled = true; };
+  }, [id]);
+
+  const current = steps[active];
+  // Local edits belong to one step version; switching step or loading a new version drops them.
+  const editKey = current ? `${active}:${current.version}` : "";
+  const dirty = !!edits && edits.key === editKey;
+  const draft = dirty ? edits!.data : current?.data ?? null;
+
+  useEffect(() => {
+    if (!started) return;
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [started]);
+
+  const idx = PHASE1_STEPS.findIndex((s) => s.key === active);
+  const prevKey = idx > 0 ? PHASE1_STEPS[idx - 1].key : null;
+  const unlocked = !prevKey || steps[prevKey]?.status === "approved";
+  const meta = PHASE1_STEPS[idx];
+
+  async function act(action: "generate" | "save" | "approve" | "unapprove") {
+    setError("");
+    setBusy(action === "unapprove" ? "approve" : action);
+    if (action === "generate") { setElapsed(0); setStarted(Date.now()); }
+    try {
+      if (action === "approve" && dirty) {
+        await api(`/api/projects/${id}/steps/${active}`, { method: "POST", json: { action: "save", data: draft } });
+      }
+      const d = await api<{ steps: Steps }>(`/api/projects/${id}/steps/${active}`, {
+        method: "POST",
+        json: action === "save" ? { action, data: draft } : { action },
+      });
+      setSteps(d.steps);
+      setEdits(null);
+      if (action === "approve") {
+        const next = PHASE1_STEPS[idx + 1];
+        if (next) setActive(next.key);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+      setStarted(null);
+    }
+  }
+
+  function onChange(d: unknown) {
+    setEdits({ key: editKey, data: d });
+  }
+
+  async function remove() {
+    if (!confirm("Delete this project and all its versions?")) return;
+    await api(`/api/projects/${id}`, { method: "DELETE" });
+    router.push("/");
+  }
+
+  const editor = useMemo(() => {
+    if (!draft) return null;
+    const props = { value: draft as never, onChange };
+    switch (active) {
+      case "article": return <ArticleEditor {...props} />;
+      case "narrative": return <NarrativeEditor {...props} />;
+      case "beats": return <BeatsEditor {...props} />;
+      case "hooks": return <HooksEditor {...props} />;
+      case "script": return <ScriptEditor {...props} title={project?.title || "script"} />;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, draft, editKey, project?.title]);
+
+  if (!project) return <p className="text-sm text-stone-500">{error || "Loading project…"}</p>;
+
+  return (
+    <div className="grid gap-8 md:grid-cols-[230px_1fr]">
+      <aside className="space-y-6 text-sm">
+        <div>
+          <div className="label">Phase 1: Narrative</div>
+          <ol className="space-y-1">
+            {PHASE1_STEPS.map((s, i) => {
+              const st = steps[s.key];
+              const prev = i > 0 ? steps[PHASE1_STEPS[i - 1].key] : undefined;
+              const open = i === 0 || prev?.status === "approved";
+              return (
+                <li key={s.key}>
+                  <button
+                    onClick={() => setActive(s.key)}
+                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${active === s.key ? "bg-stone-900 text-white" : open ? "hover:bg-stone-200/60" : "text-stone-400"}`}
+                  >
+                    <StatusDot status={st?.status} stale={st?.stale} />
+                    <span>{s.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+        {LATER_PHASES.map((p) => (
+          <div key={p.label} className="text-stone-400">
+            <div className="label !text-stone-400">{p.label}</div>
+            <ul className="space-y-1 px-2">{p.items.map((i) => <li key={i}>{i} <span className="text-xs">(soon)</span></li>)}</ul>
+          </div>
+        ))}
+        <button onClick={remove} className="btn-ghost text-red-700">Delete project</button>
+      </aside>
+
+      <section className="min-w-0">
+        <div className="mb-1 text-xs text-stone-500">
+          {project.title} · {project.language.toUpperCase()}
+          {project.sourceUrl && <> · <a className="underline" href={project.sourceUrl} target="_blank" rel="noreferrer">source</a></>}
+        </div>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">{meta.label}</h1>
+            <p className="text-sm text-stone-600">{meta.description}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {meta.ai && unlocked && (
+              <button className={current ? "btn-secondary" : "btn-primary"} disabled={!!busy} onClick={() => act("generate")}>
+                {busy === "generate" ? `Generating… ${elapsed}s` : current ? "Regenerate" : "Generate with AI"}
+              </button>
+            )}
+            {current && (
+              <button className="btn-secondary" disabled={!dirty || !!busy} onClick={() => act("save")}>
+                {busy === "save" ? "Saving…" : "Save edits"}
+              </button>
+            )}
+            {current && (current.status !== "approved" || dirty || current.stale) && (
+              <button className="btn-approve" disabled={!!busy || !unlocked} onClick={() => act("approve")}>Approve & continue</button>
+            )}
+            {current?.status === "approved" && !dirty && !current.stale && (
+              <span className="flex items-center gap-2 text-sm text-emerald-700">
+                Approved <button className="btn-ghost" onClick={() => act("unapprove")}>Reopen</button>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {current && (
+          <p className="mb-4 text-xs text-stone-500">
+            Version {current.version} · {current.source === "ai" ? `AI (${current.model})` : current.source}
+            {dirty && <span className="ml-2 text-amber-700">Unsaved edits</span>}
+          </p>
+        )}
+        {current?.stale && (
+          <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            The previous step changed after this was made. Regenerate, or check it still fits, before approving.
+          </div>
+        )}
+        {error && <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+
+        {!unlocked ? (
+          <div className="card text-sm text-stone-600">Approve the previous step to unlock this one.</div>
+        ) : !current ? (
+          <div className="card text-sm text-stone-600">
+            {busy === "generate"
+              ? "Working… A small local model can take a minute or more; the script makes one call per section."
+              : "Nothing here yet. Click Generate with AI to draft this step."}
+          </div>
+        ) : (
+          editor
+        )}
+      </section>
+    </div>
+  );
+}
+
+function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
+  const cls = !status ? "border border-stone-400" : stale ? "bg-amber-500" : status === "approved" ? "bg-emerald-500" : "bg-sky-500";
+  return <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${cls}`} />;
+}

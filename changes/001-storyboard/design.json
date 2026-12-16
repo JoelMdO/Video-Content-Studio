@@ -1,0 +1,94 @@
+{
+  "id": "001-storyboard",
+  "title": "Phase 2: Storyboard (visual planning)",
+  "route": "feature",
+  "branch": "feat/001-storyboard",
+  "spec": "specs/Blog to Video Studio Product Spec.md (Build plan step 2, P0.6)",
+  "summary": "After the script is approved, the Studio turns every script section into a list of shots, each with what we see, the text on screen, how long it lasts and what kind of asset it needs. Joel edits the shots in a board view (one column per section), and approves the storyboard when every section has at least one shot.",
+  "requirements": [
+    { "id": "R1", "text": "While the script step is not approved, the system shall refuse to generate, save or approve the storyboard step.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R2", "text": "When Joel asks to generate the storyboard, the system shall create one or more shots for every script section, bookends included, in script order.", "risk": "high", "tests": "1 integration (mock provider)" },
+    { "id": "R3", "text": "The system shall store each shot with a visual description, on-screen text, a duration in seconds and one asset type from: generated image, stock, B-roll, screen capture, talking head.", "risk": "high", "tests": "1 unit (schema), 1 integration" },
+    { "id": "R4", "text": "When the storyboard is generated, the system shall set shot durations so that each section's shots add up to that section's narration time at 150 words per minute.", "risk": "medium", "tests": "1 unit" },
+    { "id": "R5", "text": "When Joel saves edits to the storyboard, the system shall store them as a new version that keeps the earlier versions.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R6", "text": "If any script section has no shot, then the system shall refuse to approve the storyboard and say which section is empty.", "risk": "high", "tests": "1 integration" },
+    { "id": "R7", "text": "If the script is approved again after the storyboard was made, then the system shall mark the storyboard as out of date.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R8", "text": "If the model fails while generating the storyboard, then the system shall keep the last saved storyboard and return a clear error that Joel can retry.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R9", "text": "The system shall let Joel choose the model and edit the instructions for the storyboard step in Settings, like the Phase 1 steps.", "risk": "low", "tests": "1 integration" },
+    { "id": "R10", "text": "While the storyboard step is open, the system shall show a board with one column per script section where Joel can add, edit, delete and reorder shots and see each section's shot time next to its narration time.", "risk": "medium", "tests": "1 browser journey" }
+  ],
+  "architecture": {
+    "components": [
+      { "id": "workspace", "name": "Workspace page (stepper: Phase 1 + Phase 2)", "path": "src/components/Workspace.tsx", "layer": "ui", "status": "changed" },
+      { "id": "board", "name": "Storyboard board view", "path": "src/components/StoryboardBoard.tsx", "layer": "ui", "status": "new" },
+      { "id": "settings_ui", "name": "Settings page (model + prompt per step)", "path": "src/components/SettingsForm.tsx", "layer": "ui", "status": "changed" },
+      { "id": "steps_api", "name": "Step route POST/GET /api/projects/[id]/steps/[step]", "path": "src/app/api/projects/[id]/steps/[step]/route.ts", "layer": "api", "status": "changed" },
+      { "id": "settings_api", "name": "Settings route /api/settings", "path": "src/app/api/settings/route.ts", "layer": "api", "status": "existing" },
+      { "id": "projects_lib", "name": "Project steps service (save, approve, stale, run)", "path": "src/lib/projects.ts", "layer": "service", "status": "changed" },
+      { "id": "pipeline", "name": "Step definitions and Storyboard schema", "path": "src/lib/pipeline.ts", "layer": "service", "status": "changed" },
+      { "id": "generate", "name": "AI generation (one call per section) + storyboard prompt", "path": "src/lib/ai/generate.ts, src/lib/ai/prompts.ts, src/lib/ai/mock.ts", "layer": "service", "status": "changed" },
+      { "id": "db", "name": "SQLite step_versions table (no schema change)", "path": "src/lib/db", "layer": "data", "status": "existing" },
+      { "id": "ollama", "name": "Ollama (local Qwen)", "path": "OLLAMA_BASE_URL", "layer": "external", "status": "existing" },
+      { "id": "claude", "name": "Claude API (optional per step)", "path": "ANTHROPIC_API_KEY", "layer": "external", "status": "existing" }
+    ],
+    "edges": [
+      { "from": "workspace", "to": "board", "label": "renders when Storyboard is open" },
+      { "from": "board", "to": "steps_api", "label": "generate / save / approve" },
+      { "from": "settings_ui", "to": "settings_api", "label": "saves model + prompt for storyboard" },
+      { "from": "steps_api", "to": "projects_lib", "label": "calls" },
+      { "from": "projects_lib", "to": "pipeline", "label": "validates with Storyboard schema" },
+      { "from": "projects_lib", "to": "generate", "label": "runs storyboard step" },
+      { "from": "generate", "to": "ollama", "label": "one call per script section" },
+      { "from": "generate", "to": "claude", "label": "one call per script section (if chosen)" },
+      { "from": "projects_lib", "to": "db", "label": "writes a new version" }
+    ]
+  },
+  "data_changes": [
+    { "what": "New step key 'storyboard' stored as JSON in the existing step_versions table (sections[] each with shots[]). No new table, no new column, no migration.", "reversible": true }
+  ],
+  "externals": [
+    { "name": "Ollama", "use": "Drafts shots per section (existing integration)", "how_tests_reach_it": "Not reached: tests use the built-in mock provider; one test points OLLAMA_BASE_URL at a closed port to prove the failure path (R8)." },
+    { "name": "Claude API", "use": "Optional per-step choice (existing integration)", "how_tests_reach_it": "Not reached in tests." }
+  ],
+  "guardrails": [
+    "Server checks the script is approved before any storyboard action (not just the UI).",
+    "Every save and AI output is validated with the zod Storyboard schema; asset type is a fixed list; duration must be a number between 1 and 120 seconds.",
+    "Approval is refused on the server while any section has zero shots.",
+    "A failed generation never overwrites or deletes the last saved storyboard.",
+    "Step names in the route stay a fixed allow-list (zod enum), now including 'storyboard'."
+  ],
+  "risks": [
+    { "risk": "Small local model (Qwen 3.5 4B) returns too many or empty shots for a section.", "mitigation": "One call per section with a 1 to 4 shots instruction; if a section comes back empty, fall back to one shot built from its narration and on-screen text, and say so in the board." },
+    { "risk": "Editing the script after the storyboard is made leaves shots for sections that changed.", "mitigation": "The existing out-of-date flag (R7) and shots keyed by section order with the section title shown, so a mismatch is visible." },
+    { "risk": "Adding a test runner touches the project setup.", "mitigation": "Vitest only as a dev dependency; tests use a throwaway DATA_DIR and the mock provider, no env file and no network." }
+  ],
+  "dependencies": [
+    { "name": "vitest", "kind": "dev", "why": "No test runner exists yet; needed to prove the requirements." },
+    { "name": "@playwright/test", "kind": "dev", "why": "One browser journey for the board (R10), run locally against the mock provider." }
+  ],
+  "env_vars": [],
+  "tasks": [
+    { "id": "T1", "title": "Test setup: Vitest with a throwaway DATA_DIR and the mock provider; pnpm test script", "delivers": [], "done": false },
+    { "id": "T2", "title": "Storyboard schema, step definition, Phase 2 in the step order and stale check, duration helper", "delivers": ["R3", "R4", "R7"], "done": false },
+    { "id": "T3", "title": "Storyboard generation (prompt, mock output, one call per section, empty-section fallback) and runStep wiring", "delivers": ["R2", "R4", "R8"], "done": false },
+    { "id": "T4", "title": "Step route and service: allow 'storyboard', gate on approved script, refuse approval with empty sections, versioned saves", "delivers": ["R1", "R5", "R6"], "done": false },
+    { "id": "T5", "title": "Settings: storyboard model choice and editable instructions", "delivers": ["R9"], "done": false },
+    { "id": "T6", "title": "Board view and stepper: Phase 2 unlocks after script, columns per section, add/edit/delete/reorder shots, time per section vs narration", "delivers": ["R10"], "done": false },
+    { "id": "T7", "title": "README and spec: Phase 2 how-to, build plan step 2 marked done", "delivers": [], "done": false }
+  ],
+  "test_plan": {
+    "budget": "about 13: 2 unit, 10 integration, 1 browser journey",
+    "where": "Unit tests for the schema and the duration split; integration tests call the real step route handler against a real SQLite database in a temp folder with the mock provider; one Playwright journey clicks a mock project from script approval through a finished storyboard."
+  },
+  "actions": [
+    { "id": "A1", "title": "Create the first commit on main", "why": "The GitHub repository is empty, so there is no main branch to open a pull request against. Phase 1 needs to be committed and pushed to main first (by you, or by me if you say so).", "blocks": "pull request" },
+    { "id": "A2", "title": "Set up CI and the workflow scripts (later)", "why": "This project has no .github workflow, design template or report script yet, so checks run locally and the report is written by hand for now.", "blocks": "nothing" }
+  ],
+  "approval": { "status": "pending" },
+  "changes_after_approval": [],
+  "implementation": [],
+  "review": [],
+  "timeline": [
+    { "agent": "lead", "step": "design brief", "start": "2026-12-16T17:05:00Z", "end": "2026-12-16T17:25:20Z" }
+  ]
+}

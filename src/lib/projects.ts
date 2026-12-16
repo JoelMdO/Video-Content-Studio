@@ -1,0 +1,140 @@
+import { and, desc, eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { db, schema } from "./db";
+import { PHASE1_STEPS, STEP_SCHEMAS, previousStep, type Article, type Beats, type Hooks, type Narrative, type StepKey } from "./pipeline";
+import { getSettings, type AiStep } from "./settings";
+import { generateBeats, generateHooks, generateNarrative, generateScript } from "./ai/generate";
+
+export type StepState = {
+  step: StepKey;
+  version: number;
+  status: "draft" | "approved";
+  data: unknown;
+  source: string;
+  model: string | null;
+  createdAt: number;
+  approvedAt: number | null;
+  stale: boolean; // built before the latest approval of the step it depends on
+};
+
+export function listProjects() {
+  return db.select().from(schema.projects).orderBy(desc(schema.projects.updatedAt)).all();
+}
+
+export function getProject(id: string) {
+  return db.select().from(schema.projects).where(eq(schema.projects.id, id)).get();
+}
+
+export function createProject(input: { title: string; sourceUrl?: string; language: string; article: Article }) {
+  const id = nanoid(10);
+  const now = Date.now();
+  db.insert(schema.projects).values({ id, title: input.title, sourceUrl: input.sourceUrl || null, language: input.language, createdAt: now, updatedAt: now }).run();
+  saveStep(id, "article", input.article, "import");
+  return id;
+}
+
+export function deleteProject(id: string) {
+  db.delete(schema.stepVersions).where(eq(schema.stepVersions.projectId, id)).run();
+  db.delete(schema.projects).where(eq(schema.projects.id, id)).run();
+}
+
+export function updateProject(id: string, patch: { title?: string; language?: string }) {
+  db.update(schema.projects).set({ ...patch, updatedAt: Date.now() }).where(eq(schema.projects.id, id)).run();
+}
+
+function latestRow(projectId: string, step: StepKey) {
+  return db.select().from(schema.stepVersions)
+    .where(and(eq(schema.stepVersions.projectId, projectId), eq(schema.stepVersions.step, step)))
+    .orderBy(desc(schema.stepVersions.version)).limit(1).get();
+}
+
+export function getSteps(projectId: string): Partial<Record<StepKey, StepState>> {
+  const out: Partial<Record<StepKey, StepState>> = {};
+  for (const s of PHASE1_STEPS) {
+    const row = latestRow(projectId, s.key);
+    if (!row) continue;
+    out[s.key] = {
+      step: s.key,
+      version: row.version,
+      status: row.status as StepState["status"],
+      data: JSON.parse(row.data),
+      source: row.source,
+      model: row.model,
+      createdAt: row.createdAt,
+      approvedAt: row.status === "approved" ? row.createdAt : null,
+      stale: false,
+    };
+  }
+  for (const s of PHASE1_STEPS) {
+    const prev = previousStep(s.key);
+    const cur = out[s.key];
+    const up = prev ? out[prev] : undefined;
+    if (cur && up && up.status === "approved" && cur.createdAt < up.createdAt) cur.stale = true;
+  }
+  return out;
+}
+
+export function getStepHistory(projectId: string, step: StepKey) {
+  return db.select().from(schema.stepVersions)
+    .where(and(eq(schema.stepVersions.projectId, projectId), eq(schema.stepVersions.step, step)))
+    .orderBy(desc(schema.stepVersions.version)).all()
+    .map((r) => ({ version: r.version, status: r.status, source: r.source, model: r.model, createdAt: r.createdAt, data: JSON.parse(r.data) }));
+}
+
+export function saveStep(projectId: string, step: StepKey, data: unknown, source: "ai" | "edit" | "import", meta?: { model?: string; prompt?: string }) {
+  const parsed = STEP_SCHEMAS[step].parse(data);
+  const prev = latestRow(projectId, step);
+  const version = (prev?.version || 0) + 1;
+  db.insert(schema.stepVersions).values({
+    id: nanoid(12), projectId, step, version, status: "draft",
+    data: JSON.stringify(parsed), source, model: meta?.model || null, prompt: meta?.prompt || null, createdAt: Date.now(),
+  }).run();
+  db.update(schema.projects).set({ updatedAt: Date.now() }).where(eq(schema.projects.id, projectId)).run();
+  if (step === "article") {
+    const a = parsed as Article;
+    db.update(schema.projects).set({ title: a.title }).where(eq(schema.projects.id, projectId)).run();
+  }
+  return version;
+}
+
+export function setStepStatus(projectId: string, step: StepKey, status: "draft" | "approved") {
+  const row = latestRow(projectId, step);
+  if (!row) throw new Error("Nothing to approve yet.");
+  if (status === "approved") {
+    const prev = previousStep(step);
+    if (prev) {
+      const up = latestRow(projectId, prev);
+      if (!up || up.status !== "approved") throw new Error("Approve the previous step first.");
+    }
+    // Approval is stamped as a new version so later steps can tell they were built on older input.
+    db.insert(schema.stepVersions).values({ ...row, id: nanoid(12), version: row.version + 1, status: "approved", source: row.source, createdAt: Date.now() }).run();
+  } else {
+    db.update(schema.stepVersions).set({ status }).where(eq(schema.stepVersions.id, row.id)).run();
+  }
+}
+
+export async function runStep(projectId: string, step: AiStep) {
+  const project = getProject(projectId);
+  if (!project) throw new Error("Project not found.");
+  const steps = getSteps(projectId);
+  const prev = previousStep(step)!;
+  if (steps[prev]?.status !== "approved") throw new Error("Approve the previous step first.");
+
+  const settings = getSettings();
+  const choice = settings.models[step];
+  const ctx = {
+    language: project.language,
+    article: steps.article!.data as Article,
+    narrative: steps.narrative?.data as Narrative | undefined,
+    beats: steps.beats?.data as Beats | undefined,
+    hooks: steps.hooks?.data as Hooks | undefined,
+    instructions: settings.prompts[step],
+  };
+  const result =
+    step === "narrative" ? await generateNarrative(choice, ctx)
+    : step === "beats" ? await generateBeats(choice, ctx)
+    : step === "hooks" ? await generateHooks(choice, ctx)
+    : await generateScript(choice, ctx);
+  saveStep(projectId, step, result.data, "ai", { model: result.model, prompt: result.prompt });
+  return getSteps(projectId)[step];
+}
