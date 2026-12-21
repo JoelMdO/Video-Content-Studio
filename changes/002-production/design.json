@@ -1,0 +1,129 @@
+{
+  "id": "002-production",
+  "title": "Phase 3: Production and assets (voiceover, asset slots, animated templates)",
+  "route": "feature",
+  "branch": "feat/002-production",
+  "spec": "specs/Blog to Video Studio Product Spec.md (Build plan step 3, P0.7 and P0.8)",
+  "summary": "After the storyboard is approved, the Studio records the narration in Joel's cloned voice sentence by sentence (or takes his own recording), and prepares every shot: a written brief, a rough AI sketch, an animated text clip for template shots, and a drop folder where Joel's finished Blender or Figma files are picked up and linked to their shot. A checklist shows which shots still have no final visual, and Phase 3 is done when every section has audio and every shot has a final file or clip.",
+  "requirements": [
+    { "id": "R1", "text": "While the storyboard is not approved, the system shall refuse every voiceover and asset action.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R2", "text": "When Joel generates the voiceover for a section, the system shall split its narration into sentences and create one take per sentence in the cloned voice.", "risk": "high", "tests": "1 unit (sentence split), 1 integration (mock voice)" },
+    { "id": "R3", "text": "When Joel asks for a re-take of one sentence, the system shall add a new take for that sentence only, select it, and keep the earlier takes.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R4", "text": "When Joel uploads a recording for a section, the system shall use it as that section's narration in place of the generated takes.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R5", "text": "When a section's takes change, the system shall join the selected takes into one section audio file that plays inside the section.", "risk": "high", "tests": "1 integration (real ffmpeg), 1 browser" },
+    { "id": "R6", "text": "If the voice server is not running or no voice reference recording is set, then the system shall return an error that names what is missing and keep the existing takes.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R7", "text": "If any section has no narration audio, then the system shall refuse to approve the voiceover and name the section.", "risk": "high", "tests": "1 integration" },
+    { "id": "R8", "text": "The system shall offer 3D, design and animated template as asset types for a shot, next to the existing types, and keep existing storyboards valid.", "risk": "low", "tests": "1 unit" },
+    { "id": "R9", "text": "When Joel generates a shot's asset slot, the system shall write a brief for the shot and, for every type except animated template, create a rough sketch image.", "risk": "high", "tests": "1 integration (mock model and mock image)" },
+    { "id": "R10", "text": "When a file whose name starts with a shot's code (for example S03-02) is in the project's drop folder, the system shall move it into the project's media, link it to that shot as the final file and mark the shot done.", "risk": "high", "tests": "2 integration (real folder)" },
+    { "id": "R11", "text": "When Joel renders an animated template shot, the system shall fill the chosen template with the shot's text and render a ProRes 4444 clip with alpha that lasts the shot's duration.", "risk": "high", "tests": "1 integration (real render, checked with ffprobe)" },
+    { "id": "R12", "text": "While the assets step is open, the system shall show a checklist of the shots that have no final file or rendered clip yet.", "risk": "medium", "tests": "1 integration, 1 browser" },
+    { "id": "R13", "text": "If any shot has no final file or rendered clip, then the system shall refuse to approve the assets and name the shots.", "risk": "high", "tests": "1 integration" },
+    { "id": "R14", "text": "The system shall accept uploads only as audio, image or video files under a size limit, and shall serve only files recorded for that project from inside its folder.", "risk": "high", "tests": "2 integration" },
+    { "id": "R15", "text": "The system shall let Joel set the voice reference recording, the voice language, and the model and instructions for shot briefs in Settings.", "risk": "low", "tests": "1 integration" }
+  ],
+  "architecture": {
+    "components": [
+      { "id": "workspace", "name": "Workspace stepper: Phase 3 group (Voiceover, Assets)", "path": "src/components/Workspace.tsx", "layer": "ui", "status": "changed" },
+      { "id": "voice_ui", "name": "Voiceover panel: sentences, takes, re-take, upload, player", "path": "src/components/VoiceoverPanel.tsx", "layer": "ui", "status": "new" },
+      { "id": "assets_ui", "name": "Asset slots board + checklist + template form", "path": "src/components/AssetsBoard.tsx", "layer": "ui", "status": "new" },
+      { "id": "settings_ui", "name": "Settings: voice reference, language, brief model", "path": "src/components/SettingsForm.tsx, src/app/api/settings/route.ts", "layer": "ui", "status": "changed" },
+      { "id": "media_api", "name": "Media routes: upload POST /api/projects/[id]/media, stream GET /api/projects/[id]/media/[mediaId]", "path": "src/app/api/projects/[id]/media/", "layer": "api", "status": "new" },
+      { "id": "production_api", "name": "Production actions route POST /api/projects/[id]/production (voice, retake, brief, sketch, render, scan)", "path": "src/app/api/projects/[id]/production/route.ts", "layer": "api", "status": "new" },
+      { "id": "production_lib", "name": "Production service: voice, sketches, briefs, templates, drop folder, checklist", "path": "src/lib/production/", "layer": "service", "status": "new" },
+      { "id": "remotion", "name": "Animated templates (GSAP) rendered with Remotion", "path": "src/remotion/", "layer": "service", "status": "new" },
+      { "id": "db", "name": "SQLite: new media table + voiceover and assets steps in step_versions", "path": "src/lib/db", "layer": "data", "status": "changed" },
+      { "id": "files", "name": "Project folder on the SSD: media/, drop/", "path": "DATA_DIR/projects/<id>/", "layer": "data", "status": "new" },
+      { "id": "voice_server", "name": "Local voice server (Chatterbox Multilingual, Python)", "path": "services/voice/", "layer": "external", "status": "new" },
+      { "id": "comfyui", "name": "ComfyUI (local, SDXL sketch style)", "path": "COMFYUI_URL", "layer": "external", "status": "new" },
+      { "id": "ffmpeg", "name": "ffmpeg / ffprobe (local)", "path": "PATH", "layer": "external", "status": "new" },
+      { "id": "llm", "name": "Ollama or Claude (briefs)", "path": "existing router", "layer": "external", "status": "existing" }
+    ],
+    "edges": [
+      { "from": "workspace", "to": "voice_ui", "label": "renders Voiceover" },
+      { "from": "workspace", "to": "assets_ui", "label": "renders Assets" },
+      { "from": "voice_ui", "to": "production_api", "label": "generate / re-take / select" },
+      { "from": "voice_ui", "to": "media_api", "label": "uploads recording, plays audio" },
+      { "from": "assets_ui", "to": "production_api", "label": "brief / sketch / render / scan" },
+      { "from": "assets_ui", "to": "media_api", "label": "uploads final file, shows media" },
+      { "from": "settings_ui", "to": "media_api", "label": "uploads voice reference" },
+      { "from": "production_api", "to": "production_lib", "label": "calls" },
+      { "from": "media_api", "to": "files", "label": "writes / reads" },
+      { "from": "production_lib", "to": "voice_server", "label": "one call per sentence" },
+      { "from": "production_lib", "to": "comfyui", "label": "queues sketch workflow" },
+      { "from": "production_lib", "to": "llm", "label": "writes shot brief" },
+      { "from": "production_lib", "to": "remotion", "label": "renders template clip" },
+      { "from": "production_lib", "to": "ffmpeg", "label": "joins takes, probes files" },
+      { "from": "production_lib", "to": "files", "label": "scans drop/, writes media/" },
+      { "from": "production_lib", "to": "db", "label": "records media + step versions" }
+    ]
+  },
+  "data_changes": [
+    { "what": "New table media (id, project_id, kind audio|image|video, role voice-ref|take|recording|section-audio|sketch|final|render, ref: section/sentence/shot key, path relative to the project folder, mime, bytes, source ai|upload|drop|render, model, prompt, created_at). Created with CREATE TABLE IF NOT EXISTS at start-up, like the existing tables.", "reversible": true },
+    { "what": "Two new step keys in step_versions: 'voiceover' (per section: sentences with take ids and the selected take, or a recording id, plus the joined section audio id) and 'assets' (per shot: code, brief, sketch id, final id, render id, template name and fields).", "reversible": true },
+    { "what": "Three new values in the shot asset type list: 3d, design, animated-template. Existing values stay.", "reversible": true },
+    { "what": "Files on disk under DATA_DIR/projects/<id>/media and a drop/ folder Joel copies finished files into. Deleting a project deletes its folder.", "reversible": false }
+  ],
+  "externals": [
+    { "name": "Voice server (Chatterbox Multilingual)", "use": "Clones Joel's voice from a reference recording and speaks one sentence per call, English or Spanish. A small Python service in this repo (services/voice, FastAPI) run with uv, at VOICE_SERVER_URL.", "how_tests_reach_it": "Mock voice (AI_PROVIDER=mock) writes a short silent WAV; one test points at a closed port for the failure path (R6). The real server is checked by hand once (A1)." },
+    { "name": "ComfyUI", "use": "Rough sketch per shot from an SDXL workflow in sketch style, at COMFYUI_URL.", "how_tests_reach_it": "Mock image (a small placeholder PNG). The real one is checked by hand once a model is downloaded (A2)." },
+    { "name": "Remotion + GSAP", "use": "Renders HTML/CSS/GSAP templates (title card, quote, list, stat) to ProRes 4444 with alpha. Runs inside the app; downloads a headless Chrome the first time.", "how_tests_reach_it": "One real render test of a 1 s clip, checked with ffprobe for codec prores and an alpha pixel format." },
+    { "name": "ffmpeg / ffprobe", "use": "Joins a section's takes into one file and reads durations.", "how_tests_reach_it": "Real binaries (already installed by Homebrew)." },
+    { "name": "Ollama or Claude", "use": "Writes the shot brief (existing router, new AI step 'brief').", "how_tests_reach_it": "Mock provider." }
+  ],
+  "guardrails": [
+    "Server-side gates: nothing in Phase 3 runs until the storyboard is approved; approval of each step is refused while a section has no audio or a shot has no final visual, and the message names them.",
+    "Uploads: only audio, image and video types (checked by type and extension), 2 GB limit, saved under the project folder with a generated name; the client never chooses a path.",
+    "Media are served only by id, only for their own project, and only from inside that project's folder (resolved path checked).",
+    "Drop folder: only files whose name starts with a valid shot code of this project are picked up; others are left alone and listed as 'not matched'.",
+    "A failed voice, sketch or render call never deletes or replaces an earlier take, sketch or clip.",
+    "Calls to the voice server and ComfyUI go only to the configured local URLs, with time limits."
+  ],
+  "risks": [
+    { "risk": "Chatterbox on the Mac M3 may be slow (several seconds per sentence) and its first run downloads model weights.", "mitigation": "One call per sentence with progress shown, re-take per sentence, and a clear 'voice server not running' message. Setup steps in the README (A1)." },
+    { "risk": "No image model is downloaded in ComfyUI yet.", "mitigation": "Sketches are optional for approval; the brief still works and Joel's final file replaces the sketch. A2 explains the download." },
+    { "risk": "Remotion inside Next.js: bundling and render time, and ProRes 4444 files are large.", "mitigation": "Render in a server-only module kept out of the Next bundle (serverExternalPackages), clips are short (shot length), files go to the SSD." },
+    { "risk": "Remotion's licence.", "mitigation": "Free for individuals and companies of up to 3 people, which covers Joel's personal use." },
+    { "risk": "Large change for one pull request.", "mitigation": "Built in three groups (voiceover, asset slots, templates), each committed and checked on its own." }
+  ],
+  "dependencies": [
+    { "name": "remotion, @remotion/bundler, @remotion/renderer", "kind": "runtime", "why": "Render the animated templates to ProRes 4444 with alpha (named in the spec)." },
+    { "name": "gsap", "kind": "runtime", "why": "Animation inside the templates (named in the spec)." },
+    { "name": "Python: chatterbox-tts, fastapi, uvicorn (services/voice, managed with uv)", "kind": "local service", "why": "Joel's cloned voice (named in the spec)." }
+  ],
+  "env_vars": [
+    { "name": "VOICE_SERVER_URL", "purpose": "Where the local voice server listens", "example": "http://127.0.0.1:8020", "where": "optional in .env.local (this default is used when unset)" },
+    { "name": "COMFYUI_URL", "purpose": "Where ComfyUI listens", "example": "http://127.0.0.1:8188", "where": "optional in .env.local (this default is used when unset)" },
+    { "name": "COMFYUI_CHECKPOINT", "purpose": "Image model file name ComfyUI uses for sketches", "example": "sd_xl_base_1.0.safetensors", "where": "optional in .env.local (this default is used when unset)" }
+  ],
+  "tasks": [
+    { "id": "T1", "title": "Media foundation: media table, project folder, upload and stream routes with type, size and path checks", "delivers": ["R14"], "group": 1, "done": false },
+    { "id": "T2", "title": "Voice server in services/voice (FastAPI + Chatterbox) and the app's voice client with mock and failure handling", "delivers": ["R6"], "group": 1, "done": false },
+    { "id": "T3", "title": "Voiceover step: sentence split, takes per sentence, re-take, recording upload, join with ffmpeg, approval rule", "delivers": ["R1", "R2", "R3", "R4", "R5", "R7"], "group": 1, "done": false },
+    { "id": "T4", "title": "Voiceover panel and Phase 3 in the stepper; voice reference and language in Settings", "delivers": ["R5", "R15"], "group": 1, "done": false },
+    { "id": "T5", "title": "Asset types 3D, design, animated template; assets step with shot codes", "delivers": ["R8"], "group": 2, "done": false },
+    { "id": "T6", "title": "Shot briefs (new AI step) and ComfyUI sketches with mock", "delivers": ["R9", "R15"], "group": 2, "done": false },
+    { "id": "T7", "title": "Drop folder scan (on open and every few seconds while open), manual upload of a final file, checklist and approval rule", "delivers": ["R10", "R12", "R13"], "group": 2, "done": false },
+    { "id": "T8", "title": "Asset slots board with checklist", "delivers": ["R12"], "group": 2, "done": false },
+    { "id": "T9", "title": "Remotion setup and four GSAP templates (title card, quote, list, stat) filled from the shot's text", "delivers": ["R11"], "group": 3, "done": false },
+    { "id": "T10", "title": "Render action to ProRes 4444 with alpha, linked to the shot; template form on the board", "delivers": ["R11"], "group": 3, "done": false },
+    { "id": "T11", "title": "README (voice server, ComfyUI, drop folder) and spec status", "delivers": [], "group": 3, "done": false }
+  ],
+  "test_plan": {
+    "budget": "about 24: 4 unit, 17 integration, 1 real render, 2 browser journeys",
+    "where": "Unit tests for sentence split, shot codes, drop-file name matching and the asset type list. Integration tests call the real routes against a temp SQLite database and temp project folder with the mock voice, mock image and mock model; ffmpeg is real. One real Remotion render of a 1 s clip checked with ffprobe. Two Playwright journeys with mocks: voiceover (generate, re-take, play, approve) and assets (brief, drop a file, checklist empties, render a template, approve)."
+  },
+  "actions": [
+    { "id": "A1", "title": "Set up the voice server once", "why": "Run 'uv sync' in services/voice (downloads Chatterbox, a few GB), start it, and record a 10 to 20 second clean clip of your voice to upload in Settings. Steps will be in the README.", "blocks": "real voiceover only (tests use a mock)" },
+    { "id": "A2", "title": "Download an SDXL image model for ComfyUI and start ComfyUI", "why": "ComfyUI-Shared/models is empty. Put an SDXL checkpoint (about 7 GB) in models/checkpoints and start ComfyUI from ComfyUI-Installs/Comfy.", "blocks": "real sketches only" },
+    { "id": "A3", "title": "Optional env variables", "why": "VOICE_SERVER_URL, COMFYUI_URL and COMFYUI_CHECKPOINT have defaults; add them to .env.local only to change ports or the model file.", "blocks": "nothing" },
+    { "id": "A4", "title": "CI still not set up", "why": "Checks run on this machine and the report is written by hand.", "blocks": "nothing" }
+  ],
+  "approval": { "status": "pending" },
+  "changes_after_approval": [],
+  "implementation": [],
+  "review": [],
+  "timeline": [
+    { "agent": "lead", "step": "design brief", "start": "2026-12-21T22:10:00Z", "end": "2026-12-21T22:35:00Z" }
+  ]
+}
