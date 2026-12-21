@@ -30,6 +30,15 @@ Prefer concrete, visual frames (a place, a moment, an object) over abstract ones
 Write the narration for ONE section, as it will be spoken: short sentences, no headings, no stage directions, no emojis.
 Also give a short onScreenText (max 8 words) to show on screen, or an empty string.
 Keep continuity with the previous section and stay faithful to the article's facts.`,
+
+  storyboard: `You are a video director planning the shots of a YouTube documentary told with Bookend Framing.
+You get ONE script section (its narration and on-screen text). Plan 1 to 4 shots that visualise it while it is spoken.
+For each shot give:
+- visual: what we see, one or two concrete sentences (a place, an object, a gesture, a diagram)
+- onScreenText: text shown on screen, max 8 words, or an empty string
+- assetType: one of generated-image, stock, b-roll, screen-capture, talking-head
+Prefer concrete, filmable images. Use screen-capture only for software or web pages, talking-head only when a person speaks to camera.
+Do not set durations: the system fits the shots to the narration time.`,
 };
 
 export const LANGUAGE_NAMES: Record<string, string> = { en: "English", es: "Spanish" };

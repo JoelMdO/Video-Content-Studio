@@ -1,0 +1,41 @@
+import { POST, GET } from "@/app/api/projects/[id]/steps/[step]/route";
+import { PUT as putSettings } from "@/app/api/settings/route";
+import { createProject } from "@/lib/projects";
+
+export async function step(id: string, name: string, body: unknown) {
+  const res = await POST(
+    new Request("http://test/api", { method: "POST", body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id, step: name }) } as unknown as Parameters<typeof POST>[1],
+  );
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+export async function history(id: string, name: string) {
+  const res = await GET(new Request("http://test/api"), { params: Promise.resolve({ id, step: name }) } as unknown as Parameters<typeof GET>[1]);
+  return ((await res.json()) as { history: { version: number; source: string; status: string; data: any }[] }).history; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+export async function setSettings(models: Record<string, { provider: string; model: string }>, prompts: Record<string, string> = {}) {
+  const res = await putSettings(new Request("http://test/api/settings", { method: "PUT", body: JSON.stringify({ models, prompts }) }));
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+export function newProject() {
+  return createProject({
+    title: "Test article",
+    language: "en",
+    article: { title: "Test article", byline: "", excerpt: "", text: "Some article text.", images: [] },
+  });
+}
+
+/** Run the mock pipeline up to an approved script. */
+export async function projectWithApprovedScript() {
+  const id = newProject();
+  for (const s of ["article", "narrative", "beats", "hooks", "script"]) {
+    if (s !== "article") await step(id, s, { action: "generate" });
+    const r = await step(id, s, { action: "approve" });
+    if (r.status !== 200) throw new Error(`approve ${s}: ${r.json.error}`);
+  }
+  return id;
+}
+

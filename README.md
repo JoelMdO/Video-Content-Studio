@@ -10,7 +10,14 @@ Turns blog articles into YouTube videos told with **Bookend Framing**. This is s
 
 Every step is AI-drafted, editable, and must be approved before the next unlocks. Every save keeps a version. If an earlier step changes, later steps are flagged as out of date.
 
-Phases 2 to 4 (storyboard, voice clone and assets, DaVinci package) come in the next steps.
+**Phase 2 (Visual planning)** adds the **Storyboard** step, unlocked once the script is approved:
+
+- **Generate**: the model plans 1 to 4 shots for every script section (bookends included), one call per section. Each shot has a visual, on-screen text, a duration in seconds and an asset type (generated image, stock, B-roll, screen capture, talking head). Durations are set by the app so each section's shots add up to its narration time at 150 words per minute. If the model gives nothing for a section, one shot is built from the script and flagged on the board.
+- **Board**: one column per section (scroll sideways). Edit, add, delete and move shots up or down. Each column shows "shots Xs / narration Ys". **Save edits** keeps a new version; earlier ones are kept.
+- **Approve**: refused while any section has no shot, and the message names that section. If the script is approved again later, the storyboard is flagged as out of date.
+- **Settings**: the storyboard has its own model choice and editable instructions, like the Phase 1 steps.
+
+Phases 3 and 4 (voice clone and assets, DaVinci package) come in the next steps.
 
 ## Run it on the Mac (development)
 
@@ -44,7 +51,7 @@ If it is not set, data goes to `./data` inside the app folder.
 - Give Ollama a bigger context window so long articles fit. Quit the Ollama app and run in Terminal:
   `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`
 - Qwen 3.5 "thinks" before answering. That helps quality but is slower. For faster drafts set `OLLAMA_DISABLE_THINKING=1` in `.env.local`.
-- The script makes one model call per section, so a 10-beat video is about 12 calls.
+- The script and the storyboard each make one model call per section, so a 10-beat video is about 12 calls per step.
 
 ### Click through without a model
 
@@ -53,6 +60,14 @@ Set `AI_PROVIDER=mock` in `.env.local` (or pick "Mock" per step in Settings) to 
 ### Adding Claude later
 
 Put `ANTHROPIC_API_KEY=...` in `.env.local`, restart, then in **Settings** switch any step to "Claude API". Each step can use a different model, and every step's instructions can be edited there.
+
+### Tests
+
+```bash
+pnpm test        # unit + integration (temp data folder, mock provider, no network, no env file)
+pnpm exec playwright install chromium   # once
+pnpm test:e2e    # browser journey for the storyboard board (starts its own dev server on port 3107; stop other `next dev` servers first)
+```
 
 ## Moving to the Windows laptop later
 
@@ -67,4 +82,5 @@ Same steps on Windows: install Node.js and Ollama for Windows, copy the folder, 
 - `src/lib/importer.ts`: article import (Readability)
 - `src/lib/projects.ts`: versions, approval, gating, stale detection
 - `src/lib/db/`: SQLite (Drizzle), tables are created on first run
-- `src/components/`: UI (workspace, step editors, settings)
+- `src/components/`: UI (workspace, step editors, storyboard board, settings)
+- `tests/`, `src/lib/*.test.ts`, `e2e/`: Vitest and Playwright tests

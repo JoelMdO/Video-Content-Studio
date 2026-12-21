@@ -18,7 +18,7 @@ export function defaultSettings(): Settings {
     model: DEFAULT_LOCAL_MODEL,
   };
   return {
-    models: { narrative: local, beats: local, hooks: local, script: local },
+    models: { narrative: local, beats: local, hooks: local, script: local, storyboard: local },
     prompts: {},
   };
 }

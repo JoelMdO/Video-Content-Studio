@@ -57,7 +57,36 @@ export const ScriptSchema = z.object({ sections: z.array(ScriptSectionSchema) })
 export type ScriptSection = z.infer<typeof ScriptSectionSchema>;
 export type Script = z.infer<typeof ScriptSchema>;
 
-export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script";
+export const ASSET_TYPES = ["generated-image", "stock", "b-roll", "screen-capture", "talking-head"] as const;
+export type AssetType = (typeof ASSET_TYPES)[number];
+export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
+  "generated-image": "Generated image",
+  stock: "Stock",
+  "b-roll": "B-roll",
+  "screen-capture": "Screen capture",
+  "talking-head": "Talking head",
+};
+
+export const ShotSchema = z.object({
+  visual: z.string().max(1000).describe("What we see on screen, one or two sentences"),
+  onScreenText: z.string().max(200).default("").describe("Text shown on screen, max 8 words, or an empty string"),
+  durationSec: z.number().min(1).max(120).describe("How long the shot lasts, in seconds"),
+  assetType: z.enum(ASSET_TYPES).describe("The kind of asset needed for this shot"),
+  continuation: z.boolean().optional().describe("Set by the system on a shot that continues the previous one so no shot runs over 120 s"),
+  fallback: z.boolean().optional().describe("Set by the system when the shot was built without the model"),
+});
+export const StoryboardSectionSchema = z.object({
+  kind: z.enum(["bookend-open", "beat", "bookend-close"]),
+  beatTitle: z.string().max(200),
+  narrationSeconds: z.number().min(0),
+  shots: z.array(ShotSchema).max(20),
+});
+export const StoryboardSchema = z.object({ sections: z.array(StoryboardSectionSchema).max(60) });
+export type Shot = z.infer<typeof ShotSchema>;
+export type StoryboardSection = z.infer<typeof StoryboardSectionSchema>;
+export type Storyboard = z.infer<typeof StoryboardSchema>;
+
+export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script" | "storyboard";
 
 export const PHASE1_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
   { key: "article", label: "Article", description: "Import and clean the blog article", ai: false },
@@ -67,8 +96,14 @@ export const PHASE1_STEPS: { key: StepKey; label: string; description: string; a
   { key: "script", label: "Script", description: "Storytelling script, bookend to bookend", ai: true },
 ];
 
+export const PHASE2_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
+  { key: "storyboard", label: "Storyboard", description: "Shots for every script section: visual, on-screen text, duration, asset type", ai: true },
+];
+
+/** All steps in pipeline order. */
+export const ALL_STEPS = [...PHASE1_STEPS, ...PHASE2_STEPS];
+
 export const LATER_PHASES = [
-  { label: "Phase 2: Visual planning", items: ["Storyboard"] },
   { label: "Phase 3: Production & assets", items: ["Voiceover", "Asset slots"] },
   { label: "Phase 4: Post-production", items: ["Captions", "DaVinci package"] },
 ];
@@ -79,14 +114,34 @@ export const STEP_SCHEMAS = {
   beats: BeatsSchema,
   hooks: HooksSchema,
   script: ScriptSchema,
+  storyboard: StoryboardSchema,
 } as const;
 
 export function previousStep(step: StepKey): StepKey | null {
-  const i = PHASE1_STEPS.findIndex((s) => s.key === step);
-  return i > 0 ? PHASE1_STEPS[i - 1].key : null;
+  const i = ALL_STEPS.findIndex((s) => s.key === step);
+  return i > 0 ? ALL_STEPS[i - 1].key : null;
 }
 
 export function wordCount(text: string) {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 export const WORDS_PER_MINUTE = 150;
+
+/** Narration time of a text at the speaking pace, in whole seconds (min 1). */
+export function narrationSeconds(text: string) {
+  return Math.max(1, Math.round((wordCount(text) / WORDS_PER_MINUTE) * 60));
+}
+
+/**
+ * Split a section's narration time over `count` shots in whole seconds, each at least 1.
+ * The parts add up to `total` (the extra seconds go to the first shots). If total < count the
+ * minimum of 1s per shot wins. Throws if the total cannot fit under the 120s cap per shot.
+ */
+export function splitDurations(total: number, count: number): number[] {
+  if (count <= 0) return [];
+  if (total > 120 * count) throw new Error(`${total}s cannot be split into ${count} shots of at most 120s.`);
+  const whole = Math.max(count, Math.round(total));
+  const base = Math.floor(whole / count);
+  const extra = whole - base * count;
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
+}

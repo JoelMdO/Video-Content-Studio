@@ -2,6 +2,8 @@
 
 Dec 12, 2026 · @Joel
 
+Source: https://claude.ai/artifact/TShMzagZfydYgKYgPREB8F (Claude Doc, rev 33)
+
 ## Problem statement
 
 Joel has a library of published blog articles but no repeatable way to turn them into YouTube videos. Each video today would mean redoing the same work by hand: finding the story inside the article, writing a script with a hook, planning shots, making assets and editing. Without a guided pipeline, articles stay text-only and the channel grows slowly or not at all.
@@ -158,7 +160,7 @@ Data model in short: **Project** (one article) → **Narrative** (thesis, hooks,
 Four steps, each ending in something Joel can use and review before the next starts. Step 1 is done; steps 2 to 4 are built in Joel's local repository.
 
 1. **Foundation and Phase 1 (Narrative).** Scaffold the Next.js app, SQLite data model, project stepper and model router (cloud + Ollama). Ship article import, narrative extraction, beat map, hooks, bookend and script. Done when one real article becomes an approved script inside the app. Status: **Done** (built Dec 15, 2026; confirmed working by Joel on Dec 16, 2026). Covers P0.1 to P0.5 and P0.9.
-2. **Phase 2 (Visual planning).** Turn approved beats into a storyboard of shots with visual, on-screen text, duration and asset type, editable in a board view. Done when the script has a complete shot list. Covers P0.6. Status: in design (Dec 16, 2026), see changes/001-storyboard/design.json.
+2. **Phase 2 (Visual planning).** Turn approved beats into a storyboard of shots with visual, on-screen text, duration and asset type, editable in a board view. Done when the script has a complete shot list. Covers P0.6. Status: built Dec 16, 2026 (pending Joel's review), see changes/001-storyboard/design.json.
 3. **Phase 3 (Production and assets).** Voice clone setup and per-beat narration, AI sketches and briefs per shot, animated GSAP templates rendered to clips, and a watched folder that links Joel's Blender and Figma files to their shots, plus a checklist of shots still on sketch. Done when every shot has audio and visuals. Covers P0.7 and P0.8.
 4. **Phase 4 (Post-production).** Whisper captions and the DaVinci Resolve package (media folder, SRT, timeline file); then P1 items (template library, thumbnail, title and description, music) in priority order. Done when the first video is exported and published. Covers P0.10 and P1.
 
