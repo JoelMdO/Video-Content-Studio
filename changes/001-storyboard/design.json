@@ -50,7 +50,7 @@
     },
     {
       "id": "R8",
-      "text": "If the model fails while generating the storyboard, then the system shall keep the last saved storyboard and return a clear error that Joel can retry.",
+      "text": "If the model fails while generating the storyboard, then the system shall keep the last saved storyboard unchanged and return an error that names the model provider, leaving Generate available to retry.",
       "risk": "medium",
       "tests": "1 integration"
     },
@@ -336,12 +336,14 @@
     {
       "what": "src/app/api/settings/route.ts (planned as unchanged) now accepts the storyboard model choice",
       "why": "Needed for R9: without it the storyboard model cannot be saved. One line, same route, no new endpoint.",
-      "approved_by": ""
+      "approved_by": "Joel",
+      "approved_at": "2026-12-21"
     },
     {
       "what": "R8 reworded to be testable: 'If the model fails while generating the storyboard, then the system shall keep the last saved storyboard unchanged and return an error that names the model provider, leaving Generate available to retry.'",
       "why": "Reviewer finding F3: 'clear error' cannot be tested. Same behaviour, stricter wording.",
-      "approved_by": ""
+      "approved_by": "Joel",
+      "approved_at": "2026-12-21"
     }
   ],
   "implementation": [
@@ -611,6 +613,12 @@
       "step": "final re-check",
       "start": "2026-12-16T21:07:00Z",
       "end": "2026-12-16T21:12:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "changes after approval signed off; ready for merge",
+      "start": "2026-12-21T00:00:00Z",
+      "end": "2026-12-21T00:00:00Z"
     }
   ],
   "review_security_checks": "All pass except: input size limits (F6, minor) and empty-section approval (F1). SQLITE_BUSY on a fresh DATA_DIR during build is pre-existing from Phase 1 (src/lib/db/index.ts), not in this change."
