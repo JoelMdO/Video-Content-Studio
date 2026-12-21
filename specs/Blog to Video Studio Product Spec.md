@@ -2,6 +2,8 @@
 
 Dec 12, 2026 · @Joel
 
+Source: https://claude.ai/artifact/TShMzagZfydYgKYgPREB8F (Claude Doc, rev 33)
+
 ## Problem statement
 
 Joel has a library of published blog articles but no repeatable way to turn them into YouTube videos. Each video today would mean redoing the same work by hand: finding the story inside the article, writing a script with a hook, planning shots, making assets and editing. Without a guided pipeline, articles stay text-only and the channel grows slowly or not at all.
