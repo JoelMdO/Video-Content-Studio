@@ -17,7 +17,17 @@ Every step is AI-drafted, editable, and must be approved before the next unlocks
 - **Approve**: refused while any section has no shot, and the message names that section. If the script is approved again later, the storyboard is flagged as out of date.
 - **Settings**: the storyboard has its own model choice and editable instructions, like the Phase 1 steps.
 
-Phases 3 and 4 (voice clone and assets, DaVinci package) come in the next steps.
+**Phase 3 (Visual assets)** adds the **Visual assets** step, unlocked once the storyboard is approved. It is visuals only: narration and audio belong to Phase 4 (post-production).
+
+- **Start**: every shot gets a code from its section and shot number, such as `S03-02` (section 3, shot 2). Restarting keeps the work on shots whose code and visual did not change.
+- **Slots**: each shot has a card with its asset type, brief (AI-written, editable), a rough sketch and its final visual. **Generate brief + sketch** writes the brief with the model chosen for "Shot brief" in Settings, then draws the sketch with ComfyUI. Animated template shots get a brief only.
+- **Checklist**: at the top, the shots that still have no final file or rendered clip. Approval is refused while any is left, and the message names the shots.
+- **Drop folder**: finished Blender or Figma exports go in `DATA_DIR/projects/<project id>/drop/` (the exact path is shown on the board). A file whose name starts with a shot code, like `S03-02_title.png` or `S03-02.mov`, is moved into the project's media and linked to that shot within a few seconds while the board is open. Other files are left alone and listed as "not matched". Only images and videos are accepted. You can also use **Upload final** on a card.
+- **Animated templates**: for shots of type "Animated template", pick a template (title card, quote, list, stat), edit its text (prefilled from the shot) and click **Render clip**. The clip is ProRes 4444 with alpha, as long as the shot, ready to drop on a DaVinci track. It is rendered by Remotion on your machine; the first render downloads a headless Chrome (a few hundred MB) and takes longer. Browsers often cannot play ProRes: open the file in QuickTime or DaVinci.
+- **ComfyUI (sketches)**: download an SDXL checkpoint (for example `sd_xl_base_1.0.safetensors`, about 7 GB) into `ComfyUI-Shared/models/checkpoints`, then start ComfyUI (default `http://127.0.0.1:8188`). Optional in `.env.local`: `COMFYUI_URL` (another address) and `COMFYUI_CHECKPOINT` (another model file name). Without ComfyUI the brief still works and you can upload the final file; the error names ComfyUI. With `AI_PROVIDER=mock` a placeholder image is used instead.
+- Rendering also needs `ffprobe` (installed with ffmpeg, for example `brew install ffmpeg`), which checks the finished clip.
+
+Phase 4 (post-production: voiceover, captions, DaVinci package) comes in the next steps.
 
 ## Run it on the Mac (development)
 
@@ -82,5 +92,7 @@ Same steps on Windows: install Node.js and Ollama for Windows, copy the folder, 
 - `src/lib/importer.ts`: article import (Readability)
 - `src/lib/projects.ts`: versions, approval, gating, stale detection
 - `src/lib/db/`: SQLite (Drizzle), tables are created on first run
-- `src/components/`: UI (workspace, step editors, storyboard board, settings)
+- `src/lib/assets/`: Phase 3 service (briefs, ComfyUI sketches, drop folder, media files, Remotion render)
+- `src/remotion/`: the four animated templates (Remotion + GSAP)
+- `src/components/`: UI (workspace, step editors, storyboard board, assets board, settings)
 - `tests/`, `src/lib/*.test.ts`, `e2e/`: Vitest and Playwright tests

@@ -397,7 +397,7 @@
       "title": "README (ComfyUI, drop folder, templates) and spec: Phase 3 visuals only, voiceover (P0.7) moved to Phase 4",
       "delivers": [],
       "group": 2,
-      "done": false
+      "done": true
     }
   ],
   "test_plan": {
@@ -706,6 +706,16 @@
       "path": "tests/render.int.test.ts",
       "component": "",
       "what": "R8 real Remotion render of a 1 s clip checked with ffprobe"
+    },
+    {
+      "path": "README.md",
+      "component": "",
+      "what": "Phase 3 section: assets step, drop folder and naming, ComfyUI setup, templates and first-render Chrome download"
+    },
+    {
+      "path": "specs/Blog to Video Studio Product Spec.md",
+      "component": "",
+      "what": "build plan: step 3 is visual assets only (P0.8, built Dec 22), voiceover P0.7 moved to step 4"
     }
   ],
   "review": [],
