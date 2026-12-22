@@ -787,7 +787,7 @@
       "file": "src/lib/assets/drop.ts",
       "status": "fixed",
       "fix": "Test now backdates the file's modified time by 1 h after appending and asserts it is not linked on that scan.",
-      "rechecked": "fixed; test must also cover a growing file with an old modified time"
+      "rechecked": "fixed (reviewer re-check)"
     },
     {
       "id": "F6",
@@ -837,7 +837,7 @@
       "file": "src/lib/assets/drop.ts",
       "status": "fixed",
       "fix": "Duplicates: the newest drop file is linked, older settled ones stay in drop/ listed as 'duplicate code' and are never linked later (see F16).",
-      "rechecked": "not fixed: see F16"
+      "rechecked": "fixed (reviewer re-check)"
     },
     {
       "id": "F11",
@@ -894,7 +894,8 @@
       "title": "With duplicate drop files, the older one replaces the newer link on the next scan",
       "file": "src/lib/assets/drop.ts",
       "status": "fixed",
-      "fix": "The shot records the modified time of the drop file behind its final (finalSourceMtime in the assets JSON); a drop file not newer than that is skipped, uploads clear it. Test: R6 duplicates, 4 further scans keep the newest linked."
+      "fix": "The shot records the modified time of the drop file behind its final (finalSourceMtime in the assets JSON); a drop file not newer than that is skipped, uploads clear it. Test: R6 duplicates, 4 further scans keep the newest linked.",
+      "rechecked": "fixed (reviewer re-check)"
     },
     {
       "id": "F17",
@@ -903,7 +904,8 @@
       "title": "Slots not flagged out of date when only duration, asset type or on-screen text changes",
       "file": "src/lib/pipeline.ts",
       "status": "fixed",
-      "fix": "assetsMatchBoard also compares section title, on-screen text, duration and asset type. Test: R10 duration-only change makes slots stale, rebuild takes the new duration."
+      "fix": "assetsMatchBoard also compares section title, on-screen text, duration and asset type. Test: R10 duration-only change makes slots stale, rebuild takes the new duration.",
+      "rechecked": "fixed (reviewer re-check)"
     },
     {
       "id": "F18",
@@ -912,7 +914,16 @@
       "title": "Async Chrome copy can delete a copy another render is running from",
       "file": "src/lib/assets/render.ts",
       "status": "fixed",
-      "fix": "ensureChromeCopy(srcDir, exeName, dest): in-memory promise shared per dest; a complete copy (marker) is never removed or replaced; own partial dropped if dest got complete; rm(dest) only when incomplete. Test: tests/chrome-copy.test.ts (concurrent calls, finished copy untouched, other process finishes first)."
+      "fix": "ensureChromeCopy(srcDir, exeName, dest): in-memory promise shared per dest; a complete copy (marker) is never removed or replaced; own partial dropped if dest got complete; rm(dest) only when incomplete. Test: tests/chrome-copy.test.ts (concurrent calls, finished copy untouched, other process finishes first).",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F19",
+      "severity": "major",
+      "requirement": "R7",
+      "title": "An upload can be replaced by an older drop file on the next scan",
+      "file": "src/lib/assets/index.ts",
+      "status": "open"
     }
   ],
   "timeline": [
