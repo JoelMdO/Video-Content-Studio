@@ -924,7 +924,7 @@
       "title": "An upload can be replaced by an older drop file on the next scan",
       "file": "src/lib/assets/index.ts",
       "status": "fixed",
-      "fix": "Field renamed finalLinkedAt (assets JSON); an upload sets it to the upload time, a drop link to the file's modified time; only a drop file modified after it replaces the final. Test: R7 old duplicate left in drop/ does not replace an upload over 4 scans, a newer file does."
+      "fix": "Field renamed finalLinkedAt (assets JSON); an upload sets it to the upload time, a drop link to the file's modified time; only a drop file modified after it replaces the final. Test: R7 old duplicate left in drop/ does not replace an upload over 4 scans, a newer file does. Gap 1: currentVisual() picks the newer of final and render; the board shows 'Final file' or 'Rendered clip' (test: R7 newer of final and render)."
     }
   ],
   "timeline": [

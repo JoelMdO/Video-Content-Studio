@@ -93,14 +93,27 @@ export { requireAssets, startAssets, findShot } from "./store";
 export { scanDrop } from "./drop";
 export { renderTemplate } from "./render";
 
+/**
+ * The visual that counts for a shot: whichever of its final file and rendered clip was made last.
+ * Later phases read the shot's visual through this, not through finalId or renderId directly.
+ */
+export function currentVisual(shot: Pick<AssetShot, "finalId" | "renderId">, created: Record<string, number>) {
+  const f = shot.finalId ? { source: "final" as const, mediaId: shot.finalId, at: created[shot.finalId] ?? 0 } : undefined;
+  const r = shot.renderId ? { source: "render" as const, mediaId: shot.renderId, at: created[shot.renderId] ?? 0 } : undefined;
+  const pick = f && r ? (r.at > f.at ? r : f) : f ?? r;
+  return pick ? { source: pick.source, mediaId: pick.mediaId } : null;
+}
+
 /** What the board needs after any action: all steps, the checklist, and the drop folder with its unmatched files. */
 export function assetsView(projectId: string) {
   const { data, status } = requireAssets(projectId);
   const drop = listDrop(projectId);
   const ids = data.shots.flatMap((s) => [s.sketchId, s.finalId, s.renderId]).filter((x): x is string => !!x);
   const rows = ids.length ? db.select().from(schema.media).where(inArray(schema.media.id, ids)).all() : [];
+  const created = Object.fromEntries(rows.map((r) => [r.id, r.createdAt]));
   return {
     steps: getSteps(projectId),
+    visuals: Object.fromEntries(data.shots.map((s) => [s.code, currentVisual(s, created)])),
     checklist: missingCodes(data),
     dropPath: dropFolder(projectId),
     unmatched: drop.unmatched,

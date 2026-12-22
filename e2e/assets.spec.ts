@@ -42,7 +42,7 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   fs.writeFileSync(path.join(drop, "S01-01-final.png"), PNG);
   fs.writeFileSync(path.join(drop, "notes.txt"), "not a shot");
   await expect(count).toHaveText(String(total - 1), { timeout: 30_000 });
-  await expect(slot).toContainText("Final visual");
+  await expect(slot).toContainText("Final file");
   await expect(slot.getByRole("img", { name: "S01-01 final" })).toBeVisible();
   await expect(page.getByTestId("unmatched")).toContainText("notes.txt");
   expect(fs.existsSync(path.join(drop, "notes.txt"))).toBe(true);
@@ -57,7 +57,7 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   expect(codes).toHaveLength(total - 1);
   for (const code of codes) {
     await page.getByLabel(`Upload final for ${code}`).setInputFiles({ name: `${code}.png`, mimeType: "image/png", buffer: PNG });
-    await expect(page.getByTestId(`slot-${code}`)).toContainText("Final visual");
+    await expect(page.getByTestId(`slot-${code}`)).toContainText("Final file");
   }
   await expect(page.getByTestId("checklist")).toContainText(`All ${total} shots have a final visual`);
 

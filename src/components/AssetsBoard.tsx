@@ -5,7 +5,7 @@ import { TEMPLATES, TEMPLATE_NAMES, defaultFields, type TemplateName } from "@/r
 import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
-type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video" }> };
+type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video" }>; visuals: Record<string, { source: "final" | "render"; mediaId: string } | null> };
 
 type Props = { projectId: string; data?: Assets; stale?: boolean; onSteps: (s: StepsMap) => void };
 
@@ -150,7 +150,8 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {shots.map((shot) => {
               const done = !!(shot.finalId || shot.renderId);
-              const shownId = shot.renderId || shot.finalId || shot.sketchId;
+              const visual = view?.visuals[shot.code] ?? (shot.renderId || shot.finalId ? { source: shot.renderId ? "render" as const : "final" as const, mediaId: (shot.renderId || shot.finalId)! } : null);
+              const shownId = visual?.mediaId || shot.sketchId;
               const kind = shownId ? view?.media[shownId]?.kind : undefined;
               const isTemplate = shot.assetType === "animated-template";
               const text = briefs[shot.code] ?? shot.brief;
@@ -162,21 +163,21 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-sm font-semibold">{shot.code}</span>
                     <span className={`rounded px-1.5 py-0.5 text-xs ${done ? "bg-emerald-100 text-emerald-900" : "bg-stone-100 text-stone-600"}`}>
-                      {done ? "Final visual" : shot.sketchId ? "Sketch only" : "Empty"}
+                      {visual ? (visual.source === "render" ? "Rendered clip" : "Final file") : shot.sketchId ? "Sketch only" : "Empty"}
                     </span>
                   </div>
                   <div className="text-xs text-stone-500">{ASSET_TYPE_LABELS[shot.assetType]} · {shot.durationSec}s</div>
                   <div className="flex aspect-video items-center justify-center overflow-hidden rounded bg-stone-100 text-xs text-stone-400">
-                    {shot.renderId ? (
+                    {visual?.source === "render" ? (
                       <div className="p-2 text-center text-stone-600" data-testid={`render-ready-${shot.code}`}>
                         ProRes 4444 clip with alpha, {shot.durationSec}s, ready<br />
-                        <a className="underline" href={mediaUrl(shot.renderId)} target="_blank" rel="noreferrer">Open or download the clip</a>
+                        <a className="underline" href={mediaUrl(visual.mediaId)} target="_blank" rel="noreferrer">Open or download the clip</a>
                       </div>
                     ) : shownId && kind === "video" ? (
                       <video className="h-full w-full object-contain" src={mediaUrl(shownId)} controls muted preload="metadata" />
                     ) : shownId && kind === "image" ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img className="h-full w-full object-contain" src={mediaUrl(shownId)} alt={`${shot.code} ${shot.renderId || shot.finalId ? "final" : "sketch"}`} />
+                      <img className="h-full w-full object-contain" src={mediaUrl(shownId)} alt={`${shot.code} ${visual ? "final" : "sketch"}`} />
                     ) : (
                       "No visual yet"
                     )}

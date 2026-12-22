@@ -6,6 +6,7 @@ import path from "node:path";
 import { GET as getSettings } from "@/app/api/settings/route";
 import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
+import { updateShots } from "@/lib/assets/store";
 import { assets, history, uploadRaw, projectSteps, projectWithApprovedScript, projectWithAssets, setSettings, step } from "./helpers";
 
 const mock = { provider: "mock", model: "mock" };
@@ -406,5 +407,24 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect(now.finalId).not.toBe(up.json.mediaId);
     const row = db.select().from(schema.media).all().find((m) => m.id === now.finalId)!;
     expect(row.source).toBe("drop");
+  });
+
+  it("R7: the shot's visual is whichever of its final file and rendered clip is newer", async () => {
+    const id = await projectWithAssets();
+    const addRender = (createdAt: number) => {
+      const mediaId = `render-${createdAt}`;
+      db.insert(schema.media).values({ id: mediaId, projectId: id, kind: "video", role: "render", ref: "S01-01", path: "media/x.mov", mime: "video/quicktime", bytes: 1, source: "render", createdAt }).run();
+      updateShots(id, { "S01-01": (s) => ({ ...s, renderId: mediaId }) });
+      return mediaId;
+    };
+    const visual = async () => (await assets(id, { action: "scan" })).json.visuals["S01-01"];
+    expect(await visual()).toBeNull();
+
+    const render1 = addRender(Date.now() - 60_000); // rendered a minute ago
+    expect(await visual()).toEqual({ source: "render", mediaId: render1 });
+    const up = await uploadFinal(id, "S01-01", "later.png"); // a final uploaded after it wins
+    expect(await visual()).toEqual({ source: "final", mediaId: up.json.mediaId });
+    const render2 = addRender(Date.now() + 60_000); // a render made after the final wins again
+    expect(await visual()).toEqual({ source: "render", mediaId: render2 });
   });
 });
