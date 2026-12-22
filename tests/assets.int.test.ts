@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { POST as assetsPost } from "@/app/api/projects/[id]/assets/route";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,17 +7,13 @@ import { POST as upload } from "@/app/api/projects/[id]/media/route";
 import { GET as getSettings } from "@/app/api/settings/route";
 import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
-import { history, projectWithApprovedScript, projectWithAssets, setSettings, step } from "./helpers";
+import { assets, history, projectWithApprovedScript, projectWithAssets, setSettings, step } from "./helpers";
 import { DROP_SETTLE_MS } from "@/lib/assets/drop";
 
 const mock = { provider: "mock", model: "mock" };
 const allMock = { narrative: mock, beats: mock, hooks: mock, script: mock, storyboard: mock, brief: mock };
 const shotOf = async (id: string, code: string) => (await history(id, "assets"))[0].data.shots.find((s: { code: string }) => s.code === code);
 
-export async function assets(id: string, body: unknown) {
-  const res = await assetsPost(new Request("http://test/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
-  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
-}
 
 describe("assets step", () => {
   it("R1: refuses every asset action while the storyboard is not approved", async () => {

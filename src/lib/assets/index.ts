@@ -70,6 +70,7 @@ export function linkFinal(projectId: string, code: string, mediaId: string) {
 
 export { requireAssets, startAssets, findShot } from "./store";
 export { scanDrop } from "./drop";
+export { renderTemplate } from "./render";
 
 /** What the board needs after any action: all steps, the checklist, and the drop folder with its unmatched files. */
 export function assetsView(projectId: string) {

@@ -1,3 +1,4 @@
+import { POST as assetsPost } from "@/app/api/projects/[id]/assets/route";
 import { POST, GET } from "@/app/api/projects/[id]/steps/[step]/route";
 import { PUT as putSettings } from "@/app/api/settings/route";
 import { createProject } from "@/lib/projects";
@@ -64,4 +65,9 @@ export async function projectWithAssets(edit?: (board: any) => void) { // eslint
   const r = await POST(new Request("http://test/api", { method: "POST", body: JSON.stringify({ action: "start" }) }), { params: Promise.resolve({ id }) } as never);
   if (r.status !== 200) throw new Error("start assets failed");
   return id;
+}
+
+export async function assets(id: string, body: unknown) {
+  const res = await assetsPost(new Request("http://test/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }

@@ -390,7 +390,7 @@
         "R8"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T8",
@@ -666,6 +666,46 @@
       "path": "src/remotion/templates.test.ts",
       "component": "",
       "what": "default-field fill and validation unit tests"
+    },
+    {
+      "path": "src/lib/assets/render.ts",
+      "component": "production_lib",
+      "what": "render a template shot to ProRes 4444 with alpha with Remotion (cached bundle), probe with ffprobe, keep earlier render on failure"
+    },
+    {
+      "path": "src/lib/assets/media.ts",
+      "component": "production_lib",
+      "what": "storeExisting records a rendered file"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "exports renderTemplate"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "render action"
+    },
+    {
+      "path": "src/components/AssetsBoard.tsx",
+      "component": "assets_ui",
+      "what": "template form, Render button with elapsed time, rendered clip label and link, hint on template cards"
+    },
+    {
+      "path": "tests/helpers.ts",
+      "component": "",
+      "what": "assets route helper shared by tests"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "uses the shared assets helper"
+    },
+    {
+      "path": "tests/render.int.test.ts",
+      "component": "",
+      "what": "R8 real Remotion render of a 1 s clip checked with ffprobe"
     }
   ],
   "review": [],

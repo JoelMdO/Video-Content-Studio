@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { TEMPLATES, TEMPLATE_NAMES, defaultFields, type TemplateName } from "@/remotion/templates";
 import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
@@ -16,6 +17,8 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
   const [busy, setBusy] = useState<string>(""); // "start" or "<action>:<code>"
   const [error, setError] = useState("");
   const [briefs, setBriefs] = useState<Record<string, string>>({});
+  const [templates, setTemplates] = useState<Record<string, { name: string; fields: Record<string, string> }>>({});
+  const [elapsed, setElapsed] = useState(0);
   const onStepsRef = useRef(onSteps);
   useEffect(() => { onStepsRef.current = onSteps; });
 
@@ -41,6 +44,14 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
     const t = setInterval(scan, SCAN_EVERY_MS);
     return () => { live = false; clearInterval(t); };
   }, [started, post]);
+
+  // seconds since a render started (renders take a while)
+  useEffect(() => {
+    if (!busy.startsWith("render:")) return;
+    const from = Date.now();
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - from) / 1000)), 1000);
+    return () => { clearInterval(t); setElapsed(0); };
+  }, [busy]);
 
   async function run(key: string, json: unknown) {
     setError("");
@@ -129,6 +140,8 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
               const kind = shownId ? view?.media[shownId]?.kind : undefined;
               const isTemplate = shot.assetType === "animated-template";
               const text = briefs[shot.code] ?? shot.brief;
+              const tpl = templates[shot.code] ?? shot.template ?? { name: "title-card", fields: defaultFields("title-card", shot) };
+              const setTpl = (t: { name: string; fields: Record<string, string> }) => setTemplates({ ...templates, [shot.code]: t });
               const working = busy.endsWith(`:${shot.code}`);
               return (
                 <div key={shot.code} className="card space-y-2 !p-3" data-testid={`slot-${shot.code}`}>
@@ -140,7 +153,12 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
                   </div>
                   <div className="text-xs text-stone-500">{ASSET_TYPE_LABELS[shot.assetType]} · {shot.durationSec}s</div>
                   <div className="flex aspect-video items-center justify-center overflow-hidden rounded bg-stone-100 text-xs text-stone-400">
-                    {shownId && kind === "video" ? (
+                    {shot.renderId ? (
+                      <div className="p-2 text-center text-stone-600" data-testid={`render-ready-${shot.code}`}>
+                        ProRes 4444 clip with alpha, {shot.durationSec}s, ready<br />
+                        <a className="underline" href={mediaUrl(shot.renderId)} target="_blank" rel="noreferrer">Open or download the clip</a>
+                      </div>
+                    ) : shownId && kind === "video" ? (
                       <video className="h-full w-full object-contain" src={mediaUrl(shownId)} controls muted preload="metadata" />
                     ) : shownId && kind === "image" ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -162,6 +180,30 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
                       }}
                     />
                   </div>
+                  {isTemplate && (
+                    <div className="space-y-2 rounded border border-stone-200 bg-stone-50 p-2" data-testid={`template-${shot.code}`}>
+                      <p className="text-xs text-stone-600">Finish this shot by rendering a template, or upload a finished clip.</p>
+                      <select
+                        className="field text-xs" aria-label={`Template ${shot.code}`} value={tpl.name}
+                        onChange={(e) => setTpl({ name: e.target.value, fields: defaultFields(e.target.value as TemplateName, shot) })}
+                      >
+                        {TEMPLATE_NAMES.map((n) => <option key={n} value={n}>{TEMPLATES[n].label}</option>)}
+                      </select>
+                      {TEMPLATES[tpl.name as TemplateName].fields.map((f) => (
+                        <div key={f.key}>
+                          <label className="label">{f.label}{f.required ? "" : " (optional)"}</label>
+                          {f.multiline ? (
+                            <textarea className="field h-16 text-xs" aria-label={`${f.label} ${shot.code}`} value={tpl.fields[f.key] ?? ""} onChange={(e) => setTpl({ ...tpl, fields: { ...tpl.fields, [f.key]: e.target.value } })} />
+                          ) : (
+                            <input className="field text-xs" aria-label={`${f.label} ${shot.code}`} value={tpl.fields[f.key] ?? ""} onChange={(e) => setTpl({ ...tpl, fields: { ...tpl.fields, [f.key]: e.target.value } })} />
+                          )}
+                        </div>
+                      ))}
+                      <button className="btn-primary" disabled={!!busy} onClick={() => run(`render:${shot.code}`, { action: "render", code: shot.code, template: tpl })}>
+                        {busy === `render:${shot.code}` ? `Rendering… ${elapsed}s` : shot.renderId ? "Render again" : "Render clip"}
+                      </button>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <button className="btn-secondary" disabled={!!busy} onClick={() => run(`generate:${shot.code}`, { action: "generate", code: shot.code })}>
                       {busy === `generate:${shot.code}` ? "Working…" : isTemplate ? "Generate brief" : "Generate brief + sketch"}

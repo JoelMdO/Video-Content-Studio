@@ -83,6 +83,11 @@ export function storeBuffer(info: Info, data: Buffer, mime: string, kind: "image
   return insertMedia({ ...info, mime, kind, bytes: data.length, relPath: `media/${name}` });
 }
 
+/** Records a file already written inside media/ (a rendered clip). */
+export function storeExisting(info: Info, full: string, mime: string, kind: "image" | "video") {
+  return insertMedia({ ...info, mime, kind, bytes: fs.statSync(full).size, relPath: `media/${path.basename(full)}` });
+}
+
 /** Streams an upload to disk (never held fully in memory) and records it. */
 export async function storeStream(info: Info, body: ReadableStream<Uint8Array>, type: { mime: string; kind: "image" | "video" }) {
   const name = newMediaName(info.ext);
