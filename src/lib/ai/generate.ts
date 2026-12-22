@@ -197,6 +197,24 @@ export async function generateStoryboard(
   return { data: { sections }, prompt: system, model: label(choice) };
 }
 
+const BriefGen = zod.object({ brief: zod.string() });
+
+export type BriefInput = {
+  code: string; sectionTitle: string; narration: string; visual: string; onScreenText: string; durationSec: number; assetTypeLabel: string;
+};
+
+/** The brief of one shot, written from the shot and the script section it belongs to. */
+export async function generateBrief(choice: ModelChoice, ctx: Pick<Ctx, "language" | "instructions"> & { title: string }, shot: BriefInput): Promise<GenResult<string>> {
+  const system = `${ctx.instructions || DEFAULT_PROMPTS.brief}\n${langLine(ctx.language)}`;
+  const prompt = `Video: ${ctx.title}\n\n<script_section>\n${shot.sectionTitle}\nNarration: ${shot.narration}\n</script_section>\n\n<shot>\nShot ${shot.code}, ${shot.durationSec} seconds, asset type: ${shot.assetTypeLabel}.\nWhat we see: ${shot.visual}\nOn-screen text: ${shot.onScreenText || "none"}\n</shot>`;
+  const out = await structured(choice, BriefGen, system, prompt, "brief").catch((e) => {
+    throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) failed to write the brief: ${e instanceof Error ? e.message : String(e)}`);
+  });
+  const brief = out.brief.trim().slice(0, 4000);
+  if (!brief) throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) returned an empty brief.`);
+  return { data: brief, prompt: system, model: label(choice) };
+}
+
 function label(c: ModelChoice) {
   return `${c.provider}:${c.model}`;
 }

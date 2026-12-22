@@ -48,3 +48,20 @@ export async function projectWithApprovedStoryboard() {
   if (r.status !== 200) throw new Error(`approve storyboard: ${r.json.error}`);
   return id;
 }
+
+/** Mock pipeline up to started assets. `edit` can change the storyboard before it is approved. */
+export async function projectWithAssets(edit?: (board: any) => void) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const id = await projectWithApprovedScript();
+  const gen = await step(id, "storyboard", { action: "generate" });
+  if (edit) {
+    const board = gen.json.steps.storyboard.data;
+    edit(board);
+    await step(id, "storyboard", { action: "save", data: board });
+  }
+  const ok = await step(id, "storyboard", { action: "approve" });
+  if (ok.status !== 200) throw new Error(`approve storyboard: ${ok.json.error}`);
+  const { POST } = await import("@/app/api/projects/[id]/assets/route");
+  const r = await POST(new Request("http://test/api", { method: "POST", body: JSON.stringify({ action: "start" }) }), { params: Promise.resolve({ id }) } as never);
+  if (r.status !== 200) throw new Error("start assets failed");
+  return id;
+}

@@ -351,7 +351,7 @@
         "R12"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T4",
@@ -516,6 +516,61 @@
       "path": "src/lib/pipeline.test.ts",
       "component": "",
       "what": "R2 asset types, R3 codes, R6 name matching unit tests"
+    },
+    {
+      "path": "src/lib/assets/comfy.ts",
+      "component": "production_lib",
+      "what": "ComfyUI client: SDXL sketch workflow, queue/poll/view, mock PNG when AI_PROVIDER=mock, failure messages naming ComfyUI"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "write brief, make sketch, generate slot"
+    },
+    {
+      "path": "src/lib/ai/generate.ts",
+      "component": "llm",
+      "what": "generateBrief via the existing structured() router"
+    },
+    {
+      "path": "src/lib/ai/mock.ts",
+      "component": "llm",
+      "what": "mock output for the brief step"
+    },
+    {
+      "path": "src/lib/ai/prompts.ts",
+      "component": "llm",
+      "what": "default instructions for the brief step"
+    },
+    {
+      "path": "src/lib/settings.ts",
+      "component": "settings_ui",
+      "what": "brief model default"
+    },
+    {
+      "path": "src/app/api/settings/route.ts",
+      "component": "settings_ui",
+      "what": "accepts the brief model"
+    },
+    {
+      "path": "src/components/SettingsForm.tsx",
+      "component": "settings_ui",
+      "what": "Shot brief row: model and instructions"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "brief, sketch, generate actions"
+    },
+    {
+      "path": "tests/setup.ts",
+      "component": "",
+      "what": "COMFYUI_URL points to a closed port"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "R4, R5, R12 integration tests"
     }
   ],
   "review": [],
