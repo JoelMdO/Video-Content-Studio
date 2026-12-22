@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { and, desc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, schema } from "./db";
+import { DATA_DIR } from "./config";
 import { ALL_STEPS, STEP_SCHEMAS, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
 import { getSettings, type AiStep } from "./settings";
 import { generateBeats, generateHooks, generateNarrative, generateScript, generateStoryboard } from "./ai/generate";
@@ -35,6 +38,9 @@ export function createProject(input: { title: string; sourceUrl?: string; langua
 
 export function deleteProject(id: string) {
   db.delete(schema.stepVersions).where(eq(schema.stepVersions.projectId, id)).run();
+  db.delete(schema.media).where(eq(schema.media.projectId, id)).run();
+  // the project folder (media, drop): only for ids shaped like ours, never a path
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) fs.rmSync(path.join(DATA_DIR, "projects", id), { recursive: true, force: true });
   db.delete(schema.projects).where(eq(schema.projects.id, id)).run();
 }
 

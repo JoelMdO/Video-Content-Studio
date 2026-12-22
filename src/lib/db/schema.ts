@@ -30,3 +30,23 @@ export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(), // JSON
 });
+
+/**
+ * Files of a project (images, videos; audio later). `path` is relative to the project folder.
+ * role: sketch | final | render. ref: the shot code the file belongs to (e.g. S03-02).
+ * source: ai | upload | drop | render.
+ */
+export const media = sqliteTable("media", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  kind: text("kind").notNull(), // image | video
+  role: text("role").notNull(),
+  ref: text("ref").notNull(),
+  path: text("path").notNull(),
+  mime: text("mime").notNull(),
+  bytes: integer("bytes").notNull(),
+  source: text("source").notNull(),
+  model: text("model"),
+  prompt: text("prompt"),
+  createdAt: integer("created_at").notNull(),
+});

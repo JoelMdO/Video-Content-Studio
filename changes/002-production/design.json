@@ -329,7 +329,7 @@
         "R11"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T2",
@@ -431,7 +431,43 @@
     "notes": "Approved after revision: Phase 3 is visual assets only; narration and audio move to Phase 4."
   },
   "changes_after_approval": [],
-  "implementation": [],
+  "implementation": [
+    {
+      "path": "src/lib/db/schema.ts",
+      "component": "db",
+      "what": "media table definition"
+    },
+    {
+      "path": "src/lib/db/index.ts",
+      "component": "db",
+      "what": "CREATE TABLE IF NOT EXISTS media + index"
+    },
+    {
+      "path": "src/lib/assets/media.ts",
+      "component": "production_lib",
+      "what": "media storage helpers: allowed types, upload validation, generated names, safe path resolution"
+    },
+    {
+      "path": "src/app/api/projects/[id]/media/route.ts",
+      "component": "media_api",
+      "what": "POST upload of an image or video for a shot"
+    },
+    {
+      "path": "src/app/api/projects/[id]/media/[mediaId]/route.ts",
+      "component": "media_api",
+      "what": "GET stream of a media file by id with range support, only inside the project folder"
+    },
+    {
+      "path": "src/lib/projects.ts",
+      "component": "production_lib",
+      "what": "deleteProject also removes media rows and the project folder"
+    },
+    {
+      "path": "tests/media.int.test.ts",
+      "component": "",
+      "what": "R11 upload rules and safe serving tests"
+    }
+  ],
   "review": [],
   "timeline": [
     {
