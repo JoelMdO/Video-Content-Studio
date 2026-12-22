@@ -1,4 +1,6 @@
 import { ASSET_TYPE_LABELS, TemplateSchema, missingCodes, type AssetShot, type Article, type Script } from "../pipeline";
+import { inArray } from "drizzle-orm";
+import { db, schema } from "../db";
 import { getProject, getSteps } from "../projects";
 import { findShot, requireAssets, updateShots } from "./store";
 import { dropFolder } from "./media";
@@ -71,5 +73,14 @@ export { scanDrop } from "./drop";
 
 /** What the board needs after any action: all steps, the checklist, and the drop folder with its unmatched files. */
 export function assetsView(projectId: string) {
-  return { steps: getSteps(projectId), checklist: missingCodes(requireAssets(projectId).data), dropPath: dropFolder(projectId), unmatched: listUnmatched(projectId) };
+  const { data } = requireAssets(projectId);
+  const ids = data.shots.flatMap((s) => [s.sketchId, s.finalId, s.renderId]).filter((x): x is string => !!x);
+  const rows = ids.length ? db.select().from(schema.media).where(inArray(schema.media.id, ids)).all() : [];
+  return {
+    steps: getSteps(projectId),
+    checklist: missingCodes(data),
+    dropPath: dropFolder(projectId),
+    unmatched: listUnmatched(projectId),
+    media: Object.fromEntries(rows.filter((r) => r.projectId === projectId).map((r) => [r.id, { kind: r.kind }])),
+  };
 }

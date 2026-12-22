@@ -2,8 +2,9 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { ALL_STEPS, LATER_PHASES, PHASE1_STEPS, PHASE2_STEPS, type StepKey } from "@/lib/pipeline";
+import { ALL_STEPS, LATER_PHASES, PHASE1_STEPS, PHASE2_STEPS, PHASE3_STEPS, type Assets, type StepKey } from "@/lib/pipeline";
 import { StoryboardBoard } from "./StoryboardBoard";
+import { AssetsBoard } from "./AssetsBoard";
 import { ArticleEditor, BeatsEditor, HooksEditor, NarrativeEditor, ScriptEditor } from "./editors";
 
 type StepState = {
@@ -34,7 +35,7 @@ export function Workspace() {
         setSteps(d.steps);
         // open the first step that is not approved yet
         const next = ALL_STEPS.find((x) => d.steps[x.key]?.status !== "approved");
-        setActive(next?.key || "storyboard");
+        setActive(next?.key || "assets");
       })
       .catch((e) => !cancelled && setError(e.message));
     return () => { cancelled = true; };
@@ -103,6 +104,7 @@ export function Workspace() {
       case "hooks": return <HooksEditor {...props} />;
       case "script": return <ScriptEditor {...props} title={project?.title || "script"} />;
       case "storyboard": return <StoryboardBoard {...props} />;
+      case "assets": return null; // has its own board, rendered below
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, draft, editKey, project?.title]);
@@ -115,6 +117,7 @@ export function Workspace() {
         {[
           { label: "Phase 1: Narrative", steps: PHASE1_STEPS },
           { label: "Phase 2: Visual planning", steps: PHASE2_STEPS },
+          { label: "Phase 3: Visual assets", steps: PHASE3_STEPS },
         ].map((group) => (
           <div key={group.label}>
             <div className="label">{group.label}</div>
@@ -164,7 +167,7 @@ export function Workspace() {
                 {busy === "generate" ? `Generating… ${elapsed}s` : current ? "Regenerate" : "Generate with AI"}
               </button>
             )}
-            {current && (
+            {current && active !== "assets" && (
               <button className="btn-secondary" disabled={!dirty || !!busy} onClick={() => act("save")}>
                 {busy === "save" ? "Saving…" : "Save edits"}
               </button>
@@ -195,6 +198,8 @@ export function Workspace() {
 
         {!unlocked ? (
           <div className="card text-sm text-stone-600">Approve the previous step to unlock this one.</div>
+        ) : active === "assets" ? (
+          <AssetsBoard projectId={id} data={current?.data as Assets | undefined} onSteps={setSteps as (s: Steps) => void} />
         ) : !current ? (
           <div className="card text-sm text-stone-600">
             {busy === "generate"

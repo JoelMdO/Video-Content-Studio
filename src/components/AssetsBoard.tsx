@@ -1,0 +1,186 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
+
+type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
+type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; media: Record<string, { kind: "image" | "video" }> };
+
+type Props = { projectId: string; data?: Assets; onSteps: (s: StepsMap) => void };
+
+const SCAN_EVERY_MS = 5000;
+
+/** One grid per section, one card per shot, with the checklist of shots that still have no final visual. */
+export function AssetsBoard({ projectId, data, onSteps }: Props) {
+  const [view, setView] = useState<Omit<View, "steps"> | null>(null);
+  const [busy, setBusy] = useState<string>(""); // "start" or "<action>:<code>"
+  const [error, setError] = useState("");
+  const [briefs, setBriefs] = useState<Record<string, string>>({});
+  const onStepsRef = useRef(onSteps);
+  useEffect(() => { onStepsRef.current = onSteps; });
+
+  const apply = useCallback((d: View) => {
+    const { steps, ...rest } = d;
+    setView(rest);
+    onStepsRef.current(steps);
+  }, []);
+
+  const post = useCallback(async (json: unknown) => {
+    const d = await api<View>(`/api/projects/${projectId}/assets`, { method: "POST", json });
+    apply(d);
+    return d;
+  }, [projectId, apply]);
+
+  const started = !!data;
+  // Look at the drop folder when the board opens and every few seconds while it stays open.
+  useEffect(() => {
+    if (!started) return;
+    let live = true;
+    const scan = () => post({ action: "scan" }).catch((e) => live && setError((e as Error).message));
+    scan();
+    const t = setInterval(scan, SCAN_EVERY_MS);
+    return () => { live = false; clearInterval(t); };
+  }, [started, post]);
+
+  async function run(key: string, json: unknown) {
+    setError("");
+    setBusy(key);
+    try {
+      await post(json);
+    } catch (e) {
+      setError((e as Error).message);
+      await post({ action: "scan" }).catch(() => {}); // an earlier brief or sketch may have been saved: show the real state
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function upload(code: string, file: File) {
+    setError("");
+    setBusy(`upload:${code}`);
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      form.set("role", "final");
+      form.set("ref", code);
+      const res = await fetch(`/api/projects/${projectId}/media`, { method: "POST", body: form });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Upload failed (${res.status})`);
+      apply(body as View);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  if (!data) {
+    return (
+      <div className="card space-y-3 text-sm text-stone-600">
+        <p>Create one asset slot for every shot of the approved storyboard. Each shot gets a code like S01-01.</p>
+        {error && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-red-800">{error}</div>}
+        <button className="btn-primary" disabled={!!busy} onClick={() => run("start", { action: "start" })}>
+          {busy === "start" ? "Starting…" : "Start visual assets"}
+        </button>
+      </div>
+    );
+  }
+
+  const missing = view?.checklist ?? data.shots.filter((s) => !s.finalId && !s.renderId).map((s) => s.code);
+  const sections = new Map<number, AssetShot[]>();
+  for (const s of data.shots) sections.set(s.sectionIndex, [...(sections.get(s.sectionIndex) ?? []), s]);
+
+  const mediaUrl = (id: string) => `/api/projects/${projectId}/media/${id}`;
+
+  return (
+    <div className="space-y-4">
+      <div className="card !p-3 text-sm" data-testid="checklist">
+        {missing.length === 0 ? (
+          <span className="text-emerald-700">All {data.shots.length} shots have a final visual.</span>
+        ) : (
+          <>
+            <div className="font-medium"><span data-testid="checklist-count">{missing.length}</span> of {data.shots.length} shots still need a final file or clip</div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {missing.map((c) => <span key={c} className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs text-amber-900">{c}</span>)}
+            </div>
+          </>
+        )}
+        {view && (
+          <div className="mt-3 border-t border-stone-200 pt-2 text-xs text-stone-600">
+            <div>Drop folder: <code data-testid="drop-path" className="break-all">{view.dropPath}</code>. Name files like <code>S01-02-title.png</code>; they are picked up within a few seconds.</div>
+            {view.unmatched.length > 0 && (
+              <div className="mt-1" data-testid="unmatched">
+                Not matched, left in the folder:
+                <ul className="ml-4 list-disc">{view.unmatched.map((u) => <li key={u.name}><code>{u.name}</code>: {u.reason}</li>)}</ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {error && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+
+      {[...sections.entries()].map(([i, shots]) => (
+        <section key={i} aria-label={`Section ${i + 1}: ${shots[0].sectionTitle}`}>
+          <h2 className="mb-2 text-sm font-semibold">{i + 1}. {shots[0].sectionTitle}</h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {shots.map((shot) => {
+              const done = !!(shot.finalId || shot.renderId);
+              const shownId = shot.renderId || shot.finalId || shot.sketchId;
+              const kind = shownId ? view?.media[shownId]?.kind : undefined;
+              const isTemplate = shot.assetType === "animated-template";
+              const text = briefs[shot.code] ?? shot.brief;
+              const working = busy.endsWith(`:${shot.code}`);
+              return (
+                <div key={shot.code} className="card space-y-2 !p-3" data-testid={`slot-${shot.code}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-semibold">{shot.code}</span>
+                    <span className={`rounded px-1.5 py-0.5 text-xs ${done ? "bg-emerald-100 text-emerald-900" : "bg-stone-100 text-stone-600"}`}>
+                      {done ? "Final visual" : shot.sketchId ? "Sketch only" : "Empty"}
+                    </span>
+                  </div>
+                  <div className="text-xs text-stone-500">{ASSET_TYPE_LABELS[shot.assetType]} · {shot.durationSec}s</div>
+                  <div className="flex aspect-video items-center justify-center overflow-hidden rounded bg-stone-100 text-xs text-stone-400">
+                    {shownId && kind === "video" ? (
+                      <video className="h-full w-full object-contain" src={mediaUrl(shownId)} controls muted preload="metadata" />
+                    ) : shownId && kind === "image" ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="h-full w-full object-contain" src={mediaUrl(shownId)} alt={`${shot.code} ${shot.renderId || shot.finalId ? "final" : "sketch"}`} />
+                    ) : (
+                      "No visual yet"
+                    )}
+                  </div>
+                  <p className="text-xs text-stone-700">{shot.visual}</p>
+                  <div>
+                    <label className="label">Brief</label>
+                    <textarea
+                      className="field h-24 text-xs" aria-label={`Brief ${shot.code}`} value={text}
+                      onChange={(e) => setBriefs({ ...briefs, [shot.code]: e.target.value })}
+                      onBlur={() => {
+                        if (briefs[shot.code] === undefined || briefs[shot.code] === shot.brief) return;
+                        const brief = briefs[shot.code];
+                        run(`save:${shot.code}`, { action: "save", edits: [{ code: shot.code, brief }] }).then(() => setBriefs((b) => Object.fromEntries(Object.entries(b).filter(([k]) => k !== shot.code))));
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn-secondary" disabled={!!busy} onClick={() => run(`generate:${shot.code}`, { action: "generate", code: shot.code })}>
+                      {busy === `generate:${shot.code}` ? "Working…" : isTemplate ? "Generate brief" : "Generate brief + sketch"}
+                    </button>
+                    <label className={`btn-secondary cursor-pointer ${busy ? "pointer-events-none opacity-50" : ""}`}>
+                      {busy === `upload:${shot.code}` ? "Uploading…" : "Upload final"}
+                      <input
+                        type="file" accept="image/*,video/*" className="sr-only" aria-label={`Upload final for ${shot.code}`} disabled={!!busy}
+                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(shot.code, f); }}
+                      />
+                    </label>
+                  </div>
+                  {working && <div className="text-xs text-stone-500">Working…</div>}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

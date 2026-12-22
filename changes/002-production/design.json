@@ -372,7 +372,7 @@
         "R9"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T6",
@@ -606,6 +606,31 @@
       "path": "tests/assets.int.test.ts",
       "component": "",
       "what": "R6, R7, R9, R10 integration tests; R1 extended to every action"
+    },
+    {
+      "path": "src/components/AssetsBoard.tsx",
+      "component": "assets_ui",
+      "what": "asset slots board: checklist, drop folder and unmatched files, shot cards, brief editing, generate, upload final, 5 s drop scan"
+    },
+    {
+      "path": "src/components/Workspace.tsx",
+      "component": "workspace",
+      "what": "Phase 3 group in the stepper, renders the assets board"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "board view includes media kinds"
+    },
+    {
+      "path": "e2e/assets.spec.ts",
+      "component": "",
+      "what": "R9 browser journey: brief and sketch, dropped file, checklist shrinks, uploads, approve"
+    },
+    {
+      "path": "e2e/storyboard.spec.ts",
+      "component": "",
+      "what": "storyboard approval now lands on Visual assets"
     }
   ],
   "review": [],
