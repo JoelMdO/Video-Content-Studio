@@ -4,10 +4,12 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { POST as upload } from "@/app/api/projects/[id]/media/route";
 import { GET as getSettings } from "@/app/api/settings/route";
 import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
 import { history, projectWithApprovedScript, projectWithAssets, setSettings, step } from "./helpers";
+import { DROP_SETTLE_MS } from "@/lib/assets/drop";
 
 const mock = { provider: "mock", model: "mock" };
 const allMock = { narrative: mock, beats: mock, hooks: mock, script: mock, storyboard: mock, brief: mock };
@@ -22,13 +24,19 @@ describe("assets step", () => {
   it("R1: refuses every asset action while the storyboard is not approved", async () => {
     const id = await projectWithApprovedScript();
     await step(id, "storyboard", { action: "generate" }); // generated but not approved
-    for (const body of [{ action: "start" }, { action: "approve" }, { action: "unapprove" }]) {
+    for (const body of [{ action: "start" }, { action: "approve" }, { action: "unapprove" }, { action: "scan" }, { action: "save", edits: [] }, { action: "brief", code: "S01-01" }, { action: "sketch", code: "S01-01" }, { action: "generate", code: "S01-01" }]) {
       const r = await assets(id, body);
       expect(r.status, JSON.stringify(body)).toBe(400);
       expect(r.json.error).toContain("Approve the storyboard first");
     }
     const viaSteps = await step(id, "assets", { action: "approve" });
     expect(viaSteps.status).toBe(400);
+    const form = new FormData();
+    form.set("file", new File(["x"], "a.png", { type: "image/png" }));
+    form.set("ref", "S01-01");
+    const up = await upload(new Request("http://test/api", { method: "POST", body: form }), { params: Promise.resolve({ id }) } as never);
+    expect(up.status).toBe(400);
+    expect(db.select().from(schema.media).all().filter((m) => m.projectId === id)).toHaveLength(0);
     expect(await history(id, "assets")).toHaveLength(0);
     // approved, then reopened: refused again
     await step(id, "storyboard", { action: "approve" });
@@ -163,5 +171,114 @@ describe("brief and sketch", () => {
     const id = await projectWithAssets();
     expect((await assets(id, { action: "brief", code: "S01-01" })).json.error).toContain("my-brief-model");
     await setSettings(allMock);
+  });
+});
+
+async function uploadFinal(id: string, code: string, name = "final.png", type = "image/png") {
+  const form = new FormData();
+  form.set("file", new File([Buffer.from("89504e470d0a1a0a", "hex")], name, { type }));
+  form.set("role", "final");
+  form.set("ref", code);
+  const res = await upload(new Request("http://test/api", { method: "POST", body: form }), { params: Promise.resolve({ id }) } as never);
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+const settle = (file: string) => { const old = new Date(Date.now() - DROP_SETTLE_MS - 5000); fs.utimesSync(file, old, old); };
+
+describe("drop folder, uploads, checklist and approval", () => {
+  it("R6: moves files named with a shot code into media and links them as the final file; leaves the rest", async () => {
+    const id = await projectWithAssets();
+    const drop = path.join(projectDir(id), "drop");
+    const files: Record<string, string> = { "S01-02_title card.png": "a", "s01-01.MOV": "b", "notes.txt": "c", "S99-01.png": "d", "final S01-01.png": "e", "S02-01.blend": "f" };
+    for (const [name, text] of Object.entries(files)) { fs.mkdirSync(drop, { recursive: true }); fs.writeFileSync(path.join(drop, name), text); settle(path.join(drop, name)); }
+
+    const r = await assets(id, { action: "scan" });
+    expect(r.status).toBe(200);
+    const s1 = await shotOf(id, "S01-01");
+    const s2 = await shotOf(id, "S01-02");
+    expect(s1.finalId).toBeTruthy();
+    expect(s2.finalId).toBeTruthy();
+    const rows = db.select().from(schema.media).all().filter((m) => m.projectId === id);
+    expect(rows.find((m) => m.id === s1.finalId)).toMatchObject({ ref: "S01-01", role: "final", source: "drop", kind: "video", mime: "video/quicktime" });
+    expect(rows.find((m) => m.id === s2.finalId)).toMatchObject({ ref: "S01-02", source: "drop", kind: "image" });
+    expect(fs.readFileSync(path.join(projectDir(id), rows.find((m) => m.id === s2.finalId)!.path), "utf8")).toBe("a");
+    expect(fs.readdirSync(drop).sort()).toEqual(["S02-01.blend", "S99-01.png", "final S01-01.png", "notes.txt"].sort()); // matched ones moved out, others untouched
+    expect(r.json.unmatched.map((u: { name: string }) => u.name).sort()).toEqual(["S02-01.blend", "S99-01.png", "final S01-01.png", "notes.txt"]);
+    expect(r.json.unmatched.find((u: { name: string }) => u.name === "S02-01.blend").reason).toMatch(/not an image or video/);
+    expect(r.json.dropPath).toBe(drop);
+    expect(r.json.checklist).not.toContain("S01-01");
+    expect(r.json.checklist).toContain("S02-01");
+  });
+
+  it("R6: waits for a file that is still being copied, and does not link twice", async () => {
+    const id = await projectWithAssets();
+    const file = path.join(projectDir(id), "drop", "S02-02.png");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "growing");
+    await assets(id, { action: "scan" });
+    expect((await shotOf(id, "S02-02")).finalId).toBeUndefined();
+    expect(fs.existsSync(file)).toBe(true);
+    settle(file);
+    await assets(id, { action: "scan" });
+    const linked = (await shotOf(id, "S02-02")).finalId;
+    expect(linked).toBeTruthy();
+    const versions = (await history(id, "assets")).length;
+    await assets(id, { action: "scan" });
+    expect((await history(id, "assets")).length).toBe(versions); // nothing new, no new version
+  });
+
+  it("R7: an uploaded final file is linked to its shot and replaces the sketch", async () => {
+    const id = await projectWithAssets();
+    await assets(id, { action: "generate", code: "S01-01" });
+    const sketch = (await shotOf(id, "S01-01")).sketchId;
+    const r = await uploadFinal(id, "S01-01", "render.png");
+    expect(r.status).toBe(200);
+    const shot = await shotOf(id, "S01-01");
+    expect(shot.finalId).toBe(r.json.mediaId);
+    expect(shot.sketchId).toBe(sketch); // the sketch stays recorded; the board shows the final one
+    expect(r.json.checklist).not.toContain("S01-01");
+    expect(db.select().from(schema.media).all().find((m) => m.id === shot.finalId)).toMatchObject({ role: "final", source: "upload", ref: "S01-01" });
+    expect((await uploadFinal(id, "S09-09")).status).toBe(400); // no such shot
+  });
+
+  it("R9: the checklist lists the shots without a final file or clip and shrinks as they are linked", async () => {
+    const id = await projectWithAssets();
+    const all = (await assets(id, { action: "scan" })).json.checklist as string[];
+    expect(all.length).toBeGreaterThanOrEqual(6);
+    expect(all.slice(0, 3)).toEqual(["S01-01", "S01-02", "S02-01"]);
+    const one = await uploadFinal(id, "S01-02");
+    expect(one.json.checklist).toEqual(all.filter((c) => c !== "S01-02"));
+    // a sketch or a brief is not a final visual
+    await assets(id, { action: "generate", code: "S01-01" });
+    expect((await assets(id, { action: "scan" })).json.checklist).toContain("S01-01");
+    // Joel's brief edit is kept; fields that are not his to set are ignored
+    const saved = await assets(id, { action: "save", edits: [{ code: "S01-01", brief: "My brief", finalId: "hack" }] });
+    expect(saved.status).toBe(200);
+    expect((await shotOf(id, "S01-01")).brief).toBe("My brief");
+    expect((await shotOf(id, "S01-01")).finalId).toBeUndefined();
+  });
+
+  it("R10: refuses to approve while shots have no final file and names them, then approves", async () => {
+    const id = await projectWithAssets();
+    const codes = (await assets(id, { action: "scan" })).json.checklist as string[];
+    const refused = await assets(id, { action: "approve" });
+    expect(refused.status).toBe(400);
+    for (const c of codes) expect(refused.json.error).toContain(c);
+    expect((await step(id, "assets", { action: "approve" })).json.error).toContain(codes[0]);
+    for (const c of codes.slice(1)) await uploadFinal(id, c);
+    const last = await assets(id, { action: "approve" });
+    expect(last.status).toBe(400);
+    expect(last.json.error).toContain(codes[0]);
+    expect(last.json.error).not.toContain(codes[1]);
+    await uploadFinal(id, codes[0], "clip.mp4", "video/mp4");
+    const ok = await assets(id, { action: "approve" });
+    expect(ok.status).toBe(200);
+    expect(ok.json.steps.assets.status).toBe("approved");
+    expect(ok.json.checklist).toEqual([]);
+    // re-approving the storyboard makes the assets stale
+    await step(id, "storyboard", { action: "unapprove" });
+    await step(id, "storyboard", { action: "approve" });
+    const steps = (await (await (await import("@/app/api/projects/[id]/route")).GET(new Request("http://test/api"), { params: Promise.resolve({ id }) } as never)).json()).steps;
+    expect(steps.assets.stale).toBe(true);
   });
 });

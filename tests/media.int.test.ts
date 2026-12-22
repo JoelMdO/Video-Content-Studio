@@ -7,7 +7,7 @@ import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
 import { MAX_UPLOAD_BYTES, validateUpload } from "@/lib/assets/media";
 import { deleteProject } from "@/lib/projects";
-import { newProject } from "./helpers";
+import { projectWithAssets } from "./helpers";
 
 async function send(id: string, file: File, ref = "S01-01") {
   const form = new FormData();
@@ -26,7 +26,7 @@ const png = () => new File([Buffer.from("89504e470d0a1a0a", "hex")], "shot.png",
 
 describe("media files", () => {
   it("R11: accepts only image or video files under the size limit, under a generated name", async () => {
-    const id = newProject();
+    const id = await projectWithAssets();
     const ok = await send(id, png());
     expect(ok.status).toBe(200);
     const row = db.select().from(schema.media).all().find((m) => m.id === ok.json.mediaId)!;
@@ -57,8 +57,8 @@ describe("media files", () => {
   });
 
   it("R11: serves only files recorded for that project from inside its folder", async () => {
-    const a = newProject();
-    const b = newProject();
+    const a = await projectWithAssets();
+    const b = await projectWithAssets();
     const { json } = await send(a, png());
     const res = await get(a, json.mediaId!);
     expect(res.status).toBe(200);

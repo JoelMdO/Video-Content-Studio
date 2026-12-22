@@ -1,41 +1,13 @@
-import { ASSET_TYPE_LABELS, buildAssets, type AssetShot, type Assets, type Article, type Script } from "../pipeline";
-import { getApprovedStoryboard, getAssetsStep, getProject, getSteps, saveStep } from "../projects";
+import { ASSET_TYPE_LABELS, TemplateSchema, missingCodes, type AssetShot, type Article, type Script } from "../pipeline";
+import { getProject, getSteps } from "../projects";
+import { findShot, requireAssets, updateShots } from "./store";
+import { dropFolder } from "./media";
+import { listUnmatched } from "./drop";
 import { getSettings } from "../settings";
 import { generateBrief } from "../ai/generate";
 import { makeSketchImage } from "./comfy";
 import { storeBuffer } from "./media";
-
-/** The assets of a project. Refuses (like every asset action) while the storyboard is not approved. */
-export function requireAssets(projectId: string): { status: "draft" | "approved"; data: Assets } {
-  getApprovedStoryboard(projectId);
-  const cur = getAssetsStep(projectId);
-  if (!cur) throw new Error("Start the visual assets first.");
-  return cur;
-}
-
-/** Builds one slot per shot of the approved storyboard (keeps the work done on unchanged shots). */
-export function startAssets(projectId: string) {
-  const board = getApprovedStoryboard(projectId);
-  const prev = getAssetsStep(projectId);
-  saveStep(projectId, "assets", buildAssets(board, prev?.data), "edit");
-}
-
-/**
- * Changes shots of the latest version and saves a new version. Reads the latest data right before
- * writing (no await in between), so a slow model call never overwrites a link made meanwhile.
- */
-export function updateShots(projectId: string, patches: Record<string, (s: AssetShot) => AssetShot>, source: "ai" | "edit" = "edit", meta?: { model?: string }) {
-  const { data } = requireAssets(projectId);
-  const unknown = Object.keys(patches).filter((c) => !data.shots.some((s) => s.code === c));
-  if (unknown.length) throw new Error(`Unknown shot ${unknown.join(", ")}.`);
-  saveStep(projectId, "assets", { shots: data.shots.map((s) => (patches[s.code] ? patches[s.code](s) : s)) }, source, meta);
-}
-
-export function findShot(projectId: string, code: string) {
-  const shot = requireAssets(projectId).data.shots.find((s) => s.code === code);
-  if (!shot) throw new Error(`Unknown shot ${code}.`);
-  return shot;
-}
+import { z } from "zod";
 
 /** Writes the brief of one shot with the model chosen for the "brief" step. A failure keeps the earlier brief. */
 export async function writeBrief(projectId: string, code: string) {
@@ -72,4 +44,32 @@ export async function makeSketch(projectId: string, code: string) {
 export async function generateSlot(projectId: string, code: string) {
   await writeBrief(projectId, code);
   if (findShot(projectId, code).assetType !== "animated-template") await makeSketch(projectId, code);
+}
+
+export const EditsSchema = z.array(z.object({ code: z.string(), brief: z.string().max(4000).optional(), template: TemplateSchema.nullable().optional() })).max(1200);
+
+/** Joel's edits of briefs and template fields. Nothing else of a shot can be set from outside. */
+export function editShots(projectId: string, edits: z.infer<typeof EditsSchema>) {
+  const patches: Record<string, (s: AssetShot) => AssetShot> = {};
+  for (const e of edits) {
+    patches[e.code] = (s) => ({
+      ...s,
+      ...(e.brief !== undefined ? { brief: e.brief } : {}),
+      ...(e.template === null ? { template: undefined } : e.template ? { template: e.template } : {}),
+    });
+  }
+  updateShots(projectId, patches);
+}
+
+/** Links an uploaded file to a shot as its final file (it replaces the sketch on the board). */
+export function linkFinal(projectId: string, code: string, mediaId: string) {
+  updateShots(projectId, { [code]: (s) => ({ ...s, finalId: mediaId }) });
+}
+
+export { requireAssets, startAssets, findShot } from "./store";
+export { scanDrop } from "./drop";
+
+/** What the board needs after any action: all steps, the checklist, and the drop folder with its unmatched files. */
+export function assetsView(projectId: string) {
+  return { steps: getSteps(projectId), checklist: missingCodes(requireAssets(projectId).data), dropPath: dropFolder(projectId), unmatched: listUnmatched(projectId) };
 }

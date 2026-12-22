@@ -1,5 +1,6 @@
 import path from "node:path";
 import { getProject } from "@/lib/projects";
+import { assetsView, findShot, linkFinal } from "@/lib/assets";
 import { MAX_UPLOAD_BYTES, storeStream, validateUpload } from "@/lib/assets/media";
 import { errorResponse } from "../../../_util";
 
@@ -15,13 +16,15 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/m
     const ref = String(form.get("ref") || "");
     if (!(file instanceof File)) throw new Error("Choose a file to upload.");
     if (!/^S\d{2}-\d{2}$/.test(ref)) throw new Error("Missing or invalid shot code.");
+    findShot(id, ref); // refused until the storyboard is approved and the shot exists
     const type = validateUpload(file);
     const mediaId = await storeStream(
       { projectId: id, role: "final", ref, source: "upload", ext: path.extname(file.name).toLowerCase() },
       file.stream(),
       type,
     );
-    return Response.json({ mediaId });
+    linkFinal(id, ref, mediaId);
+    return Response.json({ mediaId, ...assetsView(id) });
   } catch (e) {
     return errorResponse(e);
   }

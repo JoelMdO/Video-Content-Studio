@@ -363,7 +363,7 @@
         "R10"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T5",
@@ -571,6 +571,41 @@
       "path": "tests/assets.int.test.ts",
       "component": "",
       "what": "R4, R5, R12 integration tests"
+    },
+    {
+      "path": "src/lib/assets/store.ts",
+      "component": "production_lib",
+      "what": "latest assets of a project behind the storyboard gate, start, safe per-shot updates"
+    },
+    {
+      "path": "src/lib/assets/drop.ts",
+      "component": "production_lib",
+      "what": "drop folder scan: move matched files into media, link as final; list unmatched"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "edit briefs/templates, link final upload, board view with checklist and drop folder"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "scan and save actions; every response carries steps, checklist, drop path, unmatched"
+    },
+    {
+      "path": "src/app/api/projects/[id]/media/route.ts",
+      "component": "media_api",
+      "what": "upload gated on the approved storyboard and a real shot, links the file as final"
+    },
+    {
+      "path": "tests/media.int.test.ts",
+      "component": "",
+      "what": "R11 tests use a project with started assets"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "R6, R7, R9, R10 integration tests; R1 extended to every action"
     }
   ],
   "review": [],
