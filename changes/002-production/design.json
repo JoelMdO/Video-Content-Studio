@@ -425,7 +425,10 @@
     }
   ],
   "approval": {
-    "status": "pending"
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-22",
+    "notes": "Approved after revision: Phase 3 is visual assets only; narration and audio move to Phase 4."
   },
   "changes_after_approval": [],
   "implementation": [],
@@ -442,6 +445,12 @@
       "step": "design revision: visuals only",
       "start": "2026-12-21T22:40:00Z",
       "end": "2026-12-21T22:50:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "architecture approval",
+      "start": "2026-12-21T22:50:00Z",
+      "end": "2026-12-22T00:00:00Z"
     }
   ],
   "design_revisions": [
