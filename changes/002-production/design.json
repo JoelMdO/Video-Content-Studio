@@ -14,7 +14,7 @@
     },
     {
       "id": "R2",
-      "text": "The system shall offer 3D, design and animated template as asset types for a shot, next to the existing types, and keep existing storyboards valid.",
+      "text": "The system shall offer 3D, design and animated template as shot asset types in addition to the five existing types.",
       "risk": "low",
       "tests": "1 unit"
     },
@@ -68,7 +68,7 @@
     },
     {
       "id": "R11",
-      "text": "The system shall accept uploads only as image or video files under a size limit, and shall serve only files recorded for that project from inside its folder.",
+      "text": "The system shall accept an upload only when it is a png, jpg, webp, gif, mp4, m4v, mov, webm or mkv file whose declared type matches its extension and whose size is at most 2 GB.",
       "risk": "high",
       "tests": "2 integration"
     },
@@ -77,6 +77,12 @@
       "text": "The system shall let Joel choose the model and edit the instructions for shot briefs in Settings, like the other AI steps.",
       "risk": "low",
       "tests": "1 integration"
+    },
+    {
+      "id": "R13",
+      "text": "When a media file is requested, the system shall serve it only if it is recorded for that project and its resolved path is inside that project's folder.",
+      "risk": "high",
+      "tests": "1 integration (tests/media.int.test.ts, R13 test, plus the F11 404 case)"
     }
   ],
   "architecture": {
@@ -440,7 +446,9 @@
     {
       "what": "R2 and R11 rewritten as single EARS sentences with a testable limit: R2 'The system shall offer 3D, design and animated template as shot asset types in addition to the five existing types.' R11a 'The system shall accept an upload only when it is a png, jpg, webp, gif, mp4, m4v, mov, webm or mkv file whose declared type matches its extension and whose size is at most 2 GB.' R11b 'When a media file is requested, the system shall serve it only if it is recorded for that project and its resolved path is inside that project's folder.'",
       "why": "Reviewer finding F3: same behaviour, testable wording.",
-      "approved_by": ""
+      "approved_by": "Joel",
+      "approved_at": "2026-12-22",
+      "note": "R11b recorded as R13 (R12 was taken)."
     }
   ],
   "implementation": [
@@ -767,7 +775,8 @@
       "requirement": "R11",
       "title": "R11 has two 'shall's and a vague size limit; R2 joins two behaviours",
       "file": "changes/002-production/design.json",
-      "status": "open"
+      "status": "fixed",
+      "fix": "R2 and R11 reworded, R13 added; approved by Joel."
     },
     {
       "id": "F4",
@@ -969,6 +978,12 @@
       "step": "re-check",
       "start": "2026-12-22T06:27:00Z",
       "end": "2026-12-22T06:40:00Z"
+    },
+    {
+      "agent": "builder",
+      "step": "fix F16-F19",
+      "start": "2026-12-22T06:45:00Z",
+      "end": "2026-12-22T07:30:00Z"
     }
   ],
   "design_revisions": [

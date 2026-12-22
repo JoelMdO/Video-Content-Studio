@@ -63,7 +63,7 @@ describe("media files", () => {
     expect(db.select().from(schema.media).all().filter((m) => m.projectId === id)).toHaveLength(3);
   });
 
-  it("R11: serves only files recorded for that project from inside its folder", async () => {
+  it("R13: serves only files recorded for that project from inside its folder", async () => {
     const a = await projectWithAssets();
     const b = await projectWithAssets();
     const { json } = await send(a, png());
