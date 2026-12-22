@@ -106,7 +106,7 @@ export const AssetShotSchema = z.object({
   brief: z.string().max(4000).default(""),
   sketchId: z.string().optional(),
   finalId: z.string().optional(),
-  finalSourceMtime: z.number().optional(), // modified time of the drop file behind finalId (not set for uploads)
+  finalLinkedAt: z.number().optional(), // when the final was linked: the drop file's modified time, or the upload time; only a newer drop file replaces it
   renderId: z.string().optional(),
   template: TemplateSchema.optional(),
 });
@@ -210,7 +210,7 @@ export function buildAssets(board: Storyboard, previous?: Assets): Assets {
       shots.push({
         code, sectionIndex: i, shotIndex: k, sectionTitle: sec.beatTitle, visual: shot.visual,
         onScreenText: shot.onScreenText, durationSec: shot.durationSec, assetType: shot.assetType,
-        brief: keep?.brief ?? "", sketchId: keep?.sketchId, finalId: keep?.finalId, finalSourceMtime: keep?.finalSourceMtime, renderId: keep?.renderId, template: keep?.template,
+        brief: keep?.brief ?? "", sketchId: keep?.sketchId, finalId: keep?.finalId, finalLinkedAt: keep?.finalLinkedAt, renderId: keep?.renderId, template: keep?.template,
       });
     });
   });

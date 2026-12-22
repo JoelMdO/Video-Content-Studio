@@ -382,4 +382,29 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect((await shotOf(id, "S01-01")).finalId).toBeTruthy(); // work on the shot is kept
     expect((await assets(id, { action: "approve" })).status).toBe(200);
   });
+
+  it("R7: an upload is not replaced by an older duplicate left in the drop folder; a newer drop file does replace it", async () => {
+    const id = await projectWithAssets();
+    const drop = path.join(projectDir(id), "drop");
+    fs.mkdirSync(drop, { recursive: true });
+    const old = path.join(drop, "S01-01_old.png");
+    fs.writeFileSync(old, "old");
+    const t = Date.now() / 1000;
+    fs.utimesSync(old, t - 100, t - 100);
+    await assets(id, { action: "scan" }); // the old file is now settled
+    const up = await uploadFinal(id, "S01-01", "mine.png");
+    for (let i = 0; i < 4; i++) await assets(id, { action: "scan" });
+    expect((await shotOf(id, "S01-01")).finalId).toBe(up.json.mediaId);
+    expect(fs.existsSync(old)).toBe(true);
+
+    // a drop file modified after the upload is newer work and does replace it
+    const fresh = path.join(drop, "S01-01_fresh.png");
+    fs.writeFileSync(fresh, "fresh");
+    fs.utimesSync(fresh, t + 60, t + 60);
+    await scan(id);
+    const now = await shotOf(id, "S01-01");
+    expect(now.finalId).not.toBe(up.json.mediaId);
+    const row = db.select().from(schema.media).all().find((m) => m.id === now.finalId)!;
+    expect(row.source).toBe("drop");
+  });
 });

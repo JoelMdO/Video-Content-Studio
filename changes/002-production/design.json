@@ -923,7 +923,8 @@
       "requirement": "R7",
       "title": "An upload can be replaced by an older drop file on the next scan",
       "file": "src/lib/assets/index.ts",
-      "status": "open"
+      "status": "fixed",
+      "fix": "Field renamed finalLinkedAt (assets JSON); an upload sets it to the upload time, a drop link to the file's modified time; only a drop file modified after it replaces the final. Test: R7 old duplicate left in drop/ does not replace an upload over 4 scans, a newer file does."
     }
   ],
   "timeline": [

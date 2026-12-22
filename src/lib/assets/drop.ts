@@ -72,7 +72,7 @@ export function scanDrop(projectId: string) {
     }
     for (const [code, f] of newest) {
       // a file that is not newer than the one already linked from the drop folder is a duplicate: leave it
-      const done = data.shots.find((x) => x.code === code)?.finalSourceMtime;
+      const done = data.shots.find((x) => x.code === code)?.finalLinkedAt;
       const m = now.get(f.full)!.mtime;
       if (done !== undefined && m <= done) continue;
       try {
@@ -87,7 +87,7 @@ export function scanDrop(projectId: string) {
 
   
   if (Object.keys(linked).length) {
-    const patches = Object.fromEntries(Object.entries(linked).map(([code, mediaId]) => [code, (s: AssetShot) => ({ ...s, finalId: mediaId, finalSourceMtime: sourceMtime[code] })]));
+    const patches = Object.fromEntries(Object.entries(linked).map(([code, mediaId]) => [code, (s: AssetShot) => ({ ...s, finalId: mediaId, finalLinkedAt: sourceMtime[code] })]));
     updateShots(projectId, patches);
   }
   const { unmatched, waiting } = listDrop(projectId);
