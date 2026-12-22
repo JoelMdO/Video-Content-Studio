@@ -49,28 +49,49 @@ async function chromeExecutable(ensureBrowser: typeof import("@remotion/renderer
   try {
     const version = /chrome-headless-shell[\\/]([^\\/]+)[\\/]/.exec(source)?.[1] ?? "default";
     const srcDir = path.dirname(source);
-    const dest = path.join(chromeCacheDir, version, path.basename(srcDir));
-    const marker = path.join(dest, ".copy-complete");
-    const exe = path.join(dest, path.basename(source));
-    if (!fs.existsSync(marker) || !fs.existsSync(exe)) {
-      const partial = `${dest}.partial-${process.pid}-${nanoid(6)}`;
-      await fsp.mkdir(path.dirname(dest), { recursive: true });
-      await fsp.cp(srcDir, partial, { recursive: true }); // async: the server stays responsive while copying
-      await fsp.chmod(path.join(partial, path.basename(source)), 0o755);
-      await fsp.writeFile(path.join(partial, ".copy-complete"), new Date().toISOString());
-      await fsp.rm(dest, { recursive: true, force: true });
-      try {
-        await fsp.rename(partial, dest);
-      } catch (e) {
-        // another render finished the same copy first: use theirs
-        const code = (e as NodeJS.ErrnoException).code;
-        await fsp.rm(partial, { recursive: true, force: true });
-        if (!((code === "ENOTEMPTY" || code === "EEXIST") && fs.existsSync(marker))) throw e;
-      }
-    }
-    return exe;
+    return await ensureChromeCopy(srcDir, path.basename(source), path.join(chromeCacheDir, version, path.basename(srcDir)));
   } catch (e) {
     throw new Error(`step copy: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+const copies = new Map<string, Promise<string>>();
+const isComplete = (dest: string, exeName: string) => fs.existsSync(path.join(dest, ".copy-complete")) && fs.existsSync(path.join(dest, exeName));
+
+/**
+ * Copies Chrome's folder to `dest` (once). Callers in this process share one copy in progress; a copy
+ * that is complete (marker file written last) is never touched, so a render running from it is safe.
+ * Returns the path of the copied executable.
+ */
+export function ensureChromeCopy(srcDir: string, exeName: string, dest: string): Promise<string> {
+  let p = copies.get(dest);
+  if (!p) {
+    p = copyChrome(srcDir, exeName, dest).finally(() => copies.delete(dest));
+    copies.set(dest, p);
+  }
+  return p;
+}
+
+async function copyChrome(srcDir: string, exeName: string, dest: string) {
+  const exe = path.join(dest, exeName);
+  if (isComplete(dest, exeName)) return exe;
+  const partial = `${dest}.partial-${process.pid}-${nanoid(6)}`;
+  try {
+    await fsp.mkdir(path.dirname(dest), { recursive: true });
+    await fsp.cp(srcDir, partial, { recursive: true }); // async: the server stays responsive while copying
+    await fsp.chmod(path.join(partial, exeName), 0o755);
+    await fsp.writeFile(path.join(partial, ".copy-complete"), new Date().toISOString());
+    if (isComplete(dest, exeName)) return exe; // another process finished first: use theirs
+    await fsp.rm(dest, { recursive: true, force: true }); // only an incomplete copy is ever removed
+    try {
+      await fsp.rename(partial, dest);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (!((code === "ENOTEMPTY" || code === "EEXIST") && isComplete(dest, exeName))) throw e;
+    }
+    return exe;
+  } finally {
+    await fsp.rm(partial, { recursive: true, force: true });
   }
 }
 

@@ -240,6 +240,8 @@ describe("drop folder, uploads, checklist and approval", () => {
     fs.writeFileSync(file, "growing");
     await assets(id, { action: "scan" });
     fs.appendFileSync(file, " and growing"); // the copy is still running
+    const longAgo = new Date(Date.now() - 3600_000);
+    fs.utimesSync(file, longAgo, longAgo); // an old modified time must not make a changing file look finished
     await assets(id, { action: "scan" });
     expect((await shotOf(id, "S02-02")).finalId).toBeUndefined();
     expect(fs.existsSync(file)).toBe(true);
@@ -266,6 +268,10 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect(fs.readFileSync(path.join(projectDir(id), row.path), "utf8")).toBe("new");
     expect(fs.existsSync(path.join(drop, "S01-01_old.png"))).toBe(true);
     expect(r.json.unmatched).toEqual([{ name: "S01-01_old.png", reason: expect.stringContaining("duplicate code") }]);
+    const linkedId = r.json.steps.assets.data.shots[0].finalId;
+    for (let i = 0; i < 4; i++) await assets(id, { action: "scan" });
+    expect((await shotOf(id, "S01-01")).finalId).toBe(linkedId); // the older duplicate never replaces the newer link
+    expect(fs.existsSync(path.join(drop, "S01-01_old.png"))).toBe(true);
 
     // with everything final and approved, a new file waits instead of reopening the step
     const codes = r.json.checklist as string[];
@@ -356,6 +362,24 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect(rebuilt.json.checklist).toEqual(["S01-03"]); // old work kept, the new shot is open
     expect((await projectSteps(id)).assets.stale).toBe(false);
     await uploadFinal(id, "S01-03");
+    expect((await assets(id, { action: "approve" })).status).toBe(200);
+  });
+
+  it("R10: a change of only a shot's duration also makes the slots stale; rebuilding takes the new duration", async () => {
+    const id = await projectWithAssets();
+    for (const c of (await assets(id, { action: "scan" })).json.checklist as string[]) await uploadFinal(id, c);
+    expect((await assets(id, { action: "approve" })).status).toBe(200);
+    await step(id, "storyboard", { action: "unapprove" });
+    const board = (await history(id, "storyboard"))[0].data;
+    board.sections[0].shots[0].durationSec += 4;
+    await step(id, "storyboard", { action: "save", data: board });
+    await step(id, "storyboard", { action: "approve" });
+    expect((await projectSteps(id)).assets.stale).toBe(true);
+    await assets(id, { action: "unapprove" });
+    expect((await assets(id, { action: "approve" })).json.error).toContain("storyboard changed");
+    await assets(id, { action: "start" });
+    expect((await shotOf(id, "S01-01")).durationSec).toBe(board.sections[0].shots[0].durationSec);
+    expect((await shotOf(id, "S01-01")).finalId).toBeTruthy(); // work on the shot is kept
     expect((await assets(id, { action: "approve" })).status).toBe(200);
   });
 });

@@ -86,7 +86,7 @@ export function editShots(projectId: string, edits: z.infer<typeof EditsSchema>)
 
 /** Links an uploaded file to a shot as its final file (it replaces the sketch on the board). */
 export function linkFinal(projectId: string, code: string, mediaId: string) {
-  updateShots(projectId, { [code]: (s) => ({ ...s, finalId: mediaId }) });
+  updateShots(projectId, { [code]: (s) => ({ ...s, finalId: mediaId, finalSourceMtime: undefined }) });
 }
 
 export { requireAssets, startAssets, findShot } from "./store";

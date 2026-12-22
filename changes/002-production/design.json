@@ -733,6 +733,11 @@
       "path": "src/lib/assets/render.ts",
       "component": "production_lib",
       "what": "Remotion's Chrome is copied to ~/Library/Caches/content-studio and run from there; errors name the failing step; ffprobe found outside PATH"
+    },
+    {
+      "path": "tests/chrome-copy.test.ts",
+      "component": "",
+      "what": "Chrome copy helper: concurrent calls and finished copy untouched"
     }
   ],
   "review": [
@@ -781,7 +786,7 @@
       "title": "Half-copied check relies on mtime only",
       "file": "src/lib/assets/drop.ts",
       "status": "fixed",
-      "fix": "A file is linked only after two scans saw the same size and mtime. Test: R6 half-copied file.",
+      "fix": "Test now backdates the file's modified time by 1 h after appending and asserts it is not linked on that scan.",
       "rechecked": "fixed; test must also cover a growing file with an old modified time"
     },
     {
@@ -830,8 +835,8 @@
       "requirement": "",
       "title": "Linking a file reopens an approved assets step silently; duplicate codes hidden",
       "file": "src/lib/assets/drop.ts",
-      "status": "open",
-      "fix": "No scan/link while assets are approved (board shows 'reopen to link'); several files for one code link the newest, the rest listed as duplicate code. Test: R6 duplicates and approved.",
+      "status": "fixed",
+      "fix": "Duplicates: the newest drop file is linked, older settled ones stay in drop/ listed as 'duplicate code' and are never linked later (see F16).",
       "rechecked": "not fixed: see F16"
     },
     {
@@ -888,7 +893,8 @@
       "requirement": "R6",
       "title": "With duplicate drop files, the older one replaces the newer link on the next scan",
       "file": "src/lib/assets/drop.ts",
-      "status": "open"
+      "status": "fixed",
+      "fix": "The shot records the modified time of the drop file behind its final (finalSourceMtime in the assets JSON); a drop file not newer than that is skipped, uploads clear it. Test: R6 duplicates, 4 further scans keep the newest linked."
     },
     {
       "id": "F17",
@@ -896,7 +902,8 @@
       "requirement": "R10",
       "title": "Slots not flagged out of date when only duration, asset type or on-screen text changes",
       "file": "src/lib/pipeline.ts",
-      "status": "open"
+      "status": "fixed",
+      "fix": "assetsMatchBoard also compares section title, on-screen text, duration and asset type. Test: R10 duration-only change makes slots stale, rebuild takes the new duration."
     },
     {
       "id": "F18",
@@ -904,7 +911,8 @@
       "requirement": "R8",
       "title": "Async Chrome copy can delete a copy another render is running from",
       "file": "src/lib/assets/render.ts",
-      "status": "open"
+      "status": "fixed",
+      "fix": "ensureChromeCopy(srcDir, exeName, dest): in-memory promise shared per dest; a complete copy (marker) is never removed or replaced; own partial dropped if dest got complete; rm(dest) only when incomplete. Test: tests/chrome-copy.test.ts (concurrent calls, finished copy untouched, other process finishes first)."
     }
   ],
   "timeline": [

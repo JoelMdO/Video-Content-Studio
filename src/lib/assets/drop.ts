@@ -61,6 +61,7 @@ export function scanDrop(projectId: string) {
   for (const [k, v] of now) seen.set(k, { size: v.size, mtimeMs: v.mtimeMs, settled: v.settled });
 
   const linked: Record<string, string> = {};
+  const sourceMtime: Record<string, number> = {};
   if (status === "draft") {
     const newest = new Map<string, DropFile>();
     for (const f of files) {
@@ -70,8 +71,13 @@ export function scanDrop(projectId: string) {
       if (!cur || v.mtime > now.get(cur.full)!.mtime || (v.mtime === now.get(cur.full)!.mtime && f.name > cur.name)) newest.set(f.code!, f);
     }
     for (const [code, f] of newest) {
+      // a file that is not newer than the one already linked from the drop folder is a duplicate: leave it
+      const done = data.shots.find((x) => x.code === code)?.finalSourceMtime;
+      const m = now.get(f.full)!.mtime;
+      if (done !== undefined && m <= done) continue;
       try {
         linked[code] = storeMoved({ projectId, role: "final", ref: code, source: "drop", ext: path.extname(f.name).toLowerCase() }, f.full, mediaTypeOf(f.name)!);
+        sourceMtime[code] = m;
         seen.delete(f.full);
       } catch {
         // the file vanished or is locked; the next scan tries again
@@ -79,8 +85,11 @@ export function scanDrop(projectId: string) {
     }
   }
 
-  const patches = Object.fromEntries(Object.entries(linked).map(([code, mediaId]) => [code, (s: AssetShot) => ({ ...s, finalId: mediaId })]));
-  if (Object.keys(patches).length) updateShots(projectId, patches);
+  
+  if (Object.keys(linked).length) {
+    const patches = Object.fromEntries(Object.entries(linked).map(([code, mediaId]) => [code, (s: AssetShot) => ({ ...s, finalId: mediaId, finalSourceMtime: sourceMtime[code] })]));
+    updateShots(projectId, patches);
+  }
   const { unmatched, waiting } = listDrop(projectId);
   return { linked: Object.keys(linked), unmatched, waiting, blocked: status === "approved" && files.length > 0, checklist: missingCodes(requireAssets(projectId).data) };
 }

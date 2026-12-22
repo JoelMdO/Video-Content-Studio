@@ -106,6 +106,7 @@ export const AssetShotSchema = z.object({
   brief: z.string().max(4000).default(""),
   sketchId: z.string().optional(),
   finalId: z.string().optional(),
+  finalSourceMtime: z.number().optional(), // modified time of the drop file behind finalId (not set for uploads)
   renderId: z.string().optional(),
   template: TemplateSchema.optional(),
 });
@@ -209,7 +210,7 @@ export function buildAssets(board: Storyboard, previous?: Assets): Assets {
       shots.push({
         code, sectionIndex: i, shotIndex: k, sectionTitle: sec.beatTitle, visual: shot.visual,
         onScreenText: shot.onScreenText, durationSec: shot.durationSec, assetType: shot.assetType,
-        brief: keep?.brief ?? "", sketchId: keep?.sketchId, finalId: keep?.finalId, renderId: keep?.renderId, template: keep?.template,
+        brief: keep?.brief ?? "", sketchId: keep?.sketchId, finalId: keep?.finalId, finalSourceMtime: keep?.finalSourceMtime, renderId: keep?.renderId, template: keep?.template,
       });
     });
   });
@@ -219,5 +220,8 @@ export function buildAssets(board: Storyboard, previous?: Assets): Assets {
 /** True when the assets list the same shots (codes and visuals) as the storyboard, so no slot is missing, extra or for another visual. */
 export function assetsMatchBoard(assets: Assets, board: Storyboard) {
   const want = buildAssets(board).shots;
-  return want.length === assets.shots.length && want.every((w, i) => w.code === assets.shots[i].code && w.visual === assets.shots[i].visual);
+  return want.length === assets.shots.length && want.every((w, i) => {
+    const a = assets.shots[i];
+    return w.code === a.code && w.visual === a.visual && w.sectionTitle === a.sectionTitle && w.onScreenText === a.onScreenText && w.durationSec === a.durationSec && w.assetType === a.assetType;
+  });
 }
