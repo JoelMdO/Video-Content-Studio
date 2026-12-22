@@ -24,7 +24,7 @@ describe("animated template render", () => {
     const row = db.select().from(schema.media).all().find((m) => m.id === shot.renderId)!;
     expect(row).toMatchObject({ role: "render", kind: "video", source: "render", ref: "S01-01", model: "remotion:stat" });
 
-    const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,profile,pix_fmt,width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", path.join(projectDir(id), row.path)]).toString());
+    const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,profile,pix_fmt,width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", path.join(projectDir(id), row.path)], { env: { ...process.env, PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` } }).toString());
     const v = probe.streams[0];
     expect(v.codec_name).toBe("prores");
     expect(v.profile).toMatch(/4444/);

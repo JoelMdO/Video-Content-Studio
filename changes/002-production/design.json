@@ -716,6 +716,11 @@
       "path": "specs/Blog to Video Studio Product Spec.md",
       "component": "",
       "what": "build plan: step 3 is visual assets only (P0.8, built Dec 22), voiceover P0.7 moved to step 4"
+    },
+    {
+      "path": "src/lib/assets/render.ts",
+      "component": "production_lib",
+      "what": "Remotion's Chrome is copied to ~/Library/Caches/content-studio and run from there; errors name the failing step; ffprobe found outside PATH"
     }
   ],
   "review": [],
@@ -744,6 +749,11 @@
       "at": "2026-12-22",
       "by": "Joel",
       "what": "Narration and audio move to post-production (Phase 4). Phase 3 is visual assets only: voiceover step, voice server and audio removed from this design."
+    },
+    {
+      "at": "2026-12-22",
+      "by": "Joel",
+      "what": "Remotion's Chrome runs from ~/Library/Caches/content-studio because Chrome cannot run from inside ~/Documents"
     }
   ]
 }
