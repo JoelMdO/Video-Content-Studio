@@ -39,3 +39,12 @@ export async function projectWithApprovedScript() {
   return id;
 }
 
+
+/** Mock pipeline up to an approved storyboard. */
+export async function projectWithApprovedStoryboard() {
+  const id = await projectWithApprovedScript();
+  await step(id, "storyboard", { action: "generate" });
+  const r = await step(id, "storyboard", { action: "approve" });
+  if (r.status !== 200) throw new Error(`approve storyboard: ${r.json.error}`);
+  return id;
+}

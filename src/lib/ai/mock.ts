@@ -41,6 +41,10 @@ export function mockOutput(step: AiStep, prompt: string): unknown {
         onScreenText: `Section ${m?.[1] ?? "?"}`,
       };
     }
+    case "brief": {
+      const m = prompt.match(/Shot (S\d{2}-\d{2})/);
+      return { brief: `Mock brief for shot ${m?.[1] ?? "?"}: a clean composition with the key subject centred, calm colours and room for the on-screen text.` };
+    }
     case "storyboard": {
       const m = prompt.match(/Section (\d+) of (\d+)/);
       const n = m?.[1] ?? "?";

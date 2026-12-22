@@ -57,7 +57,9 @@ export const ScriptSchema = z.object({ sections: z.array(ScriptSectionSchema) })
 export type ScriptSection = z.infer<typeof ScriptSectionSchema>;
 export type Script = z.infer<typeof ScriptSchema>;
 
-export const ASSET_TYPES = ["generated-image", "stock", "b-roll", "screen-capture", "talking-head"] as const;
+export const ASSET_TYPES = [
+  "generated-image", "stock", "b-roll", "screen-capture", "talking-head", "3d", "design", "animated-template",
+] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
 export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   "generated-image": "Generated image",
@@ -65,6 +67,9 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   "b-roll": "B-roll",
   "screen-capture": "Screen capture",
   "talking-head": "Talking head",
+  "3d": "3D (Blender)",
+  design: "Design (Figma)",
+  "animated-template": "Animated template",
 };
 
 export const ShotSchema = z.object({
@@ -86,7 +91,40 @@ export type Shot = z.infer<typeof ShotSchema>;
 export type StoryboardSection = z.infer<typeof StoryboardSectionSchema>;
 export type Storyboard = z.infer<typeof StoryboardSchema>;
 
-export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script" | "storyboard";
+/** The visual asset of every shot, built from the approved storyboard. */
+export const TemplateSchema = z.object({ name: z.string().min(1).max(60), fields: z.record(z.string(), z.string().max(500)) });
+export const AssetShotSchema = z.object({
+  code: z.string().regex(/^S\d{2}-\d{2}$/),
+  sectionIndex: z.number().int().min(0),
+  shotIndex: z.number().int().min(0),
+  sectionTitle: z.string().default(""),
+  visual: z.string().default(""),
+  onScreenText: z.string().default(""),
+  durationSec: z.number().default(1),
+  assetType: z.enum(ASSET_TYPES),
+  brief: z.string().max(4000).default(""),
+  sketchId: z.string().optional(),
+  finalId: z.string().optional(),
+  renderId: z.string().optional(),
+  template: TemplateSchema.optional(),
+});
+export const AssetsSchema = z.object({ shots: z.array(AssetShotSchema).max(1200) });
+export type AssetShot = z.infer<typeof AssetShotSchema>;
+export type Assets = z.infer<typeof AssetsSchema>;
+
+/** Code of a shot: section and shot number, 1-based, two digits each (S03-02). */
+export function shotCode(sectionIndex: number, shotIndex: number) {
+  const two = (n: number) => String(n + 1).padStart(2, "0");
+  return `S${two(sectionIndex)}-${two(shotIndex)}`;
+}
+
+/** The shot code a file name starts with (S03-02-title.png -> S03-02), upper-cased, or null. */
+export function codeFromFileName(name: string) {
+  const m = /^S\d{2}-\d{2}/i.exec(name);
+  return m ? m[0].toUpperCase() : null;
+}
+
+export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script" | "storyboard" | "assets";
 
 export const PHASE1_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
   { key: "article", label: "Article", description: "Import and clean the blog article", ai: false },
@@ -100,12 +138,15 @@ export const PHASE2_STEPS: { key: StepKey; label: string; description: string; a
   { key: "storyboard", label: "Storyboard", description: "Shots for every script section: visual, on-screen text, duration, asset type", ai: true },
 ];
 
+export const PHASE3_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
+  { key: "assets", label: "Visual assets", description: "A brief, a sketch and the final visual for every shot", ai: false },
+];
+
 /** All steps in pipeline order. */
-export const ALL_STEPS = [...PHASE1_STEPS, ...PHASE2_STEPS];
+export const ALL_STEPS = [...PHASE1_STEPS, ...PHASE2_STEPS, ...PHASE3_STEPS];
 
 export const LATER_PHASES = [
-  { label: "Phase 3: Production & assets", items: ["Voiceover", "Asset slots"] },
-  { label: "Phase 4: Post-production", items: ["Captions", "DaVinci package"] },
+  { label: "Phase 4: Post-production", items: ["Voiceover", "Captions", "DaVinci package"] },
 ];
 
 export const STEP_SCHEMAS = {
@@ -115,6 +156,7 @@ export const STEP_SCHEMAS = {
   hooks: HooksSchema,
   script: ScriptSchema,
   storyboard: StoryboardSchema,
+  assets: AssetsSchema,
 } as const;
 
 export function previousStep(step: StepKey): StepKey | null {
@@ -144,4 +186,31 @@ export function splitDurations(total: number, count: number): number[] {
   const base = Math.floor(whole / count);
   const extra = whole - base * count;
   return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/** Codes of the shots that have neither a final file nor a rendered clip yet. */
+export function missingCodes(assets: Assets) {
+  return assets.shots.filter((s) => !s.finalId && !s.renderId).map((s) => s.code);
+}
+
+/**
+ * One asset slot per shot of the storyboard. Work already done on a slot (brief, sketch, final,
+ * render, template) is kept when the shot has the same code and the same visual as before.
+ */
+export function buildAssets(board: Storyboard, previous?: Assets): Assets {
+  const before = new Map((previous?.shots ?? []).map((s) => [s.code, s]));
+  const shots: AssetShot[] = [];
+  board.sections.forEach((sec, i) => {
+    sec.shots.forEach((shot, k) => {
+      const code = shotCode(i, k);
+      const old = before.get(code);
+      const keep = old && old.visual === shot.visual ? old : undefined;
+      shots.push({
+        code, sectionIndex: i, shotIndex: k, sectionTitle: sec.beatTitle, visual: shot.visual,
+        onScreenText: shot.onScreenText, durationSec: shot.durationSec, assetType: shot.assetType,
+        brief: keep?.brief ?? "", sketchId: keep?.sketchId, finalId: keep?.finalId, renderId: keep?.renderId, template: keep?.template,
+      });
+    });
+  });
+  return { shots };
 }

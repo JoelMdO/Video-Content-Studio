@@ -340,7 +340,7 @@
         "R3"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T3",
@@ -466,6 +466,56 @@
       "path": "tests/media.int.test.ts",
       "component": "",
       "what": "R11 upload rules and safe serving tests"
+    },
+    {
+      "path": "src/lib/pipeline.ts",
+      "component": "production_lib",
+      "what": "asset types 3d/design/animated-template, assets schema, shot codes, drop-name matching, buildAssets, missingCodes, Phase 3 step order"
+    },
+    {
+      "path": "src/lib/projects.ts",
+      "component": "production_lib",
+      "what": "storyboard gate for the assets step, approval refused naming shots without a final file or render"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "start assets from the approved storyboard, safe per-shot updates"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "POST assets actions: start, approve, unapprove"
+    },
+    {
+      "path": "src/app/api/projects/[id]/steps/[step]/route.ts",
+      "component": "production_api",
+      "what": "accepts the assets step for approve/unapprove only"
+    },
+    {
+      "path": "src/lib/ai/prompts.ts",
+      "component": "production_lib",
+      "what": "storyboard prompt mentions the new asset types"
+    },
+    {
+      "path": "src/lib/settings.ts",
+      "component": "settings_ui",
+      "what": "AiStep type split into PipelineAiStep and brief"
+    },
+    {
+      "path": "tests/helpers.ts",
+      "component": "",
+      "what": "projectWithApprovedStoryboard helper"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "R1 gate and R3 shot codes integration tests"
+    },
+    {
+      "path": "src/lib/pipeline.test.ts",
+      "component": "",
+      "what": "R2 asset types, R3 codes, R6 name matching unit tests"
     }
   ],
   "review": [],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_TYPES, ShotSchema, StoryboardSchema, narrationSeconds, splitDurations } from "./pipeline";
+import { ASSET_TYPES, ASSET_TYPE_LABELS, ShotSchema, StoryboardSchema, narrationSeconds, splitDurations, shotCode, codeFromFileName, buildAssets, missingCodes } from "./pipeline";
 import { buildSectionShots } from "./ai/generate";
 
 describe("storyboard schema", () => {
@@ -9,7 +9,7 @@ describe("storyboard schema", () => {
     for (const assetType of ASSET_TYPES) {
       expect(ShotSchema.parse({ ...shot, assetType })).toMatchObject({ visual: "A closed gate", onScreenText: "No entry", durationSec: 5, assetType });
     }
-    expect(ASSET_TYPES).toEqual(["generated-image", "stock", "b-roll", "screen-capture", "talking-head"]);
+    expect(ASSET_TYPES).toEqual(["generated-image", "stock", "b-roll", "screen-capture", "talking-head", "3d", "design", "animated-template"]);
   });
 
   it("R3: rejects an unknown asset type and durations outside 1 to 120", () => {
@@ -67,5 +67,46 @@ describe("long model answers", () => {
     expect(shots[0].visual).toHaveLength(1000);
     expect(shots[0].onScreenText).toHaveLength(200);
     expect(() => StoryboardSchema.parse({ sections: [{ kind: "beat", beatTitle: "T", narrationSeconds: 6, shots }] })).not.toThrow();
+  });
+});
+
+describe("asset types and shot codes", () => {
+  it("R2: offers 3D, design and animated template next to the old types, and old storyboards stay valid", () => {
+    expect(ASSET_TYPES).toEqual(expect.arrayContaining(["generated-image", "stock", "b-roll", "screen-capture", "talking-head", "3d", "design", "animated-template"]));
+    for (const t of ASSET_TYPES) expect(ASSET_TYPE_LABELS[t]).toBeTruthy();
+    const old = { sections: [{ kind: "beat", beatTitle: "A", narrationSeconds: 5, shots: [{ visual: "v", onScreenText: "", durationSec: 5, assetType: "stock" }] }] };
+    expect(StoryboardSchema.safeParse(old).success).toBe(true);
+    expect(ShotSchema.safeParse({ ...old.sections[0].shots[0], assetType: "animated-template" }).success).toBe(true);
+    expect(ShotSchema.safeParse({ ...old.sections[0].shots[0], assetType: "hologram" }).success).toBe(false);
+  });
+
+  it("R3: codes are section and shot number, 1-based, two digits", () => {
+    expect(shotCode(0, 0)).toBe("S01-01");
+    expect(shotCode(2, 1)).toBe("S03-02");
+    expect(shotCode(11, 9)).toBe("S12-10");
+    const board = StoryboardSchema.parse({
+      sections: [
+        { kind: "beat", beatTitle: "A", narrationSeconds: 5, shots: [{ visual: "one", durationSec: 3, assetType: "b-roll" }, { visual: "two", durationSec: 2, assetType: "3d" }] },
+        { kind: "beat", beatTitle: "B", narrationSeconds: 5, shots: [{ visual: "three", durationSec: 5, assetType: "animated-template" }] },
+      ],
+    });
+    const a = buildAssets(board);
+    expect(a.shots.map((s) => s.code)).toEqual(["S01-01", "S01-02", "S02-01"]);
+    expect(missingCodes(a)).toEqual(["S01-01", "S01-02", "S02-01"]);
+    // restarting keeps the work on shots whose code and visual did not change
+    const done = { shots: a.shots.map((s) => (s.code === "S01-02" ? { ...s, brief: "kept", finalId: "m1" } : { ...s, brief: "old" })) };
+    const edited = StoryboardSchema.parse({ sections: [{ ...board.sections[0], shots: [{ ...board.sections[0].shots[0], visual: "changed" }, board.sections[0].shots[1]] }, board.sections[1]] });
+    const again = buildAssets(edited, done);
+    expect(again.shots.map((s) => [s.code, s.brief, s.finalId])).toEqual([["S01-01", "", undefined], ["S01-02", "kept", "m1"], ["S02-01", "old", undefined]]);
+    expect(missingCodes(again)).toEqual(["S01-01", "S02-01"]);
+  });
+
+  it("R6: a file name matches only when it starts with a shot code", () => {
+    expect(codeFromFileName("S03-02.png")).toBe("S03-02");
+    expect(codeFromFileName("s03-02_title card.mov")).toBe("S03-02");
+    expect(codeFromFileName("S03-02-final.mp4")).toBe("S03-02");
+    expect(codeFromFileName("final S03-02.png")).toBeNull();
+    expect(codeFromFileName("S3-2.png")).toBeNull();
+    expect(codeFromFileName("notes.txt")).toBeNull();
   });
 });

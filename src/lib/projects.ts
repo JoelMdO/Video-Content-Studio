@@ -4,8 +4,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, schema } from "./db";
 import { DATA_DIR } from "./config";
-import { ALL_STEPS, STEP_SCHEMAS, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
-import { getSettings, type AiStep } from "./settings";
+import { ALL_STEPS, STEP_SCHEMAS, missingCodes, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
+import { getSettings, type PipelineAiStep } from "./settings";
 import { generateBeats, generateHooks, generateNarrative, generateScript, generateStoryboard } from "./ai/generate";
 
 export type StepState = {
@@ -93,8 +93,26 @@ function requireApprovedScript(projectId: string) {
   if (!up || up.status !== "approved") throw new Error("Approve the script first: the storyboard is built from the approved script.");
 }
 
+/** Phase 3 only works on an approved storyboard. Checked on the server, not just in the UI. */
+export function requireApprovedStoryboard(projectId: string) {
+  const up = latestRow(projectId, "storyboard");
+  if (!up || up.status !== "approved") throw new Error("Approve the storyboard first: the visual assets are built from the approved storyboard.");
+}
+
+/** The latest assets step (draft or approved), or undefined before the assets were started. */
+export function getAssetsStep(projectId: string) {
+  const row = latestRow(projectId, "assets");
+  return row ? { status: row.status as "draft" | "approved", data: STEP_SCHEMAS.assets.parse(JSON.parse(row.data)) } : undefined;
+}
+
+export function getApprovedStoryboard(projectId: string) {
+  requireApprovedStoryboard(projectId);
+  return STEP_SCHEMAS.storyboard.parse(JSON.parse(latestRow(projectId, "storyboard")!.data));
+}
+
 export function saveStep(projectId: string, step: StepKey, data: unknown, source: "ai" | "edit" | "import", meta?: { model?: string; prompt?: string }) {
   if (step === "storyboard") requireApprovedScript(projectId);
+  if (step === "assets") requireApprovedStoryboard(projectId);
   const parsed = STEP_SCHEMAS[step].parse(data);
   const prev = latestRow(projectId, step);
   const version = (prev?.version || 0) + 1;
@@ -112,6 +130,7 @@ export function saveStep(projectId: string, step: StepKey, data: unknown, source
 
 export function setStepStatus(projectId: string, step: StepKey, status: "draft" | "approved") {
   if (step === "storyboard" && status === "approved") requireApprovedScript(projectId);
+  if (step === "assets") requireApprovedStoryboard(projectId);
   const row = latestRow(projectId, step);
   if (!row) throw new Error("Nothing to approve yet.");
   if (status === "approved") {
@@ -136,6 +155,10 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
         throw new Error(`Cannot approve: the storyboard has ${board.sections.length} sections but the script has ${script.sections.length}. Regenerate the storyboard.`);
       }
     }
+    if (step === "assets") {
+      const missing = missingCodes(STEP_SCHEMAS.assets.parse(JSON.parse(row.data)));
+      if (missing.length) throw new Error(`Cannot approve: ${missing.length} shot${missing.length === 1 ? " has" : "s have"} no final file or rendered clip yet: ${missing.join(", ")}.`);
+    }
     // Approval is stamped as a new version so later steps can tell they were built on older input.
     db.insert(schema.stepVersions).values({ ...row, id: nanoid(12), version: row.version + 1, status: "approved", source: row.source, createdAt: Date.now() }).run();
   } else {
@@ -143,7 +166,7 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
   }
 }
 
-export async function runStep(projectId: string, step: AiStep) {
+export async function runStep(projectId: string, step: PipelineAiStep) {
   const project = getProject(projectId);
   if (!project) throw new Error("Project not found.");
   const steps = getSteps(projectId);
