@@ -381,7 +381,7 @@
         "R8"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T7",
@@ -631,6 +631,41 @@
       "path": "e2e/storyboard.spec.ts",
       "component": "",
       "what": "storyboard approval now lands on Visual assets"
+    },
+    {
+      "path": "package.json",
+      "component": "",
+      "what": "remotion, @remotion/bundler, @remotion/renderer pinned to 4.0.551, gsap 3.15.1"
+    },
+    {
+      "path": "next.config.ts",
+      "component": "remotion",
+      "what": "serverExternalPackages keeps Remotion out of the Next bundle"
+    },
+    {
+      "path": "src/remotion/templates.ts",
+      "component": "remotion",
+      "what": "template names, field definitions, validation, default fields from the shot"
+    },
+    {
+      "path": "src/remotion/Compositions.tsx",
+      "component": "remotion",
+      "what": "four GSAP templates driven by a paused timeline seeked per frame"
+    },
+    {
+      "path": "src/remotion/Root.tsx",
+      "component": "remotion",
+      "what": "four 1920x1080 30 fps compositions, length from the shot duration"
+    },
+    {
+      "path": "src/remotion/index.ts",
+      "component": "remotion",
+      "what": "Remotion entry point"
+    },
+    {
+      "path": "src/remotion/templates.test.ts",
+      "component": "",
+      "what": "default-field fill and validation unit tests"
     }
   ],
   "review": [],
