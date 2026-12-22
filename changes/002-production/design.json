@@ -449,6 +449,12 @@
       "approved_by": "Joel",
       "approved_at": "2026-12-22",
       "note": "R11b recorded as R13 (R12 was taken)."
+    },
+    {
+      "what": "'Generate all' on the Assets board: runs the existing per-shot generate action over every shot that still needs a brief or sketch, one at a time, with progress, Stop, and a stop after 2 failures in a row",
+      "why": "Joel asked for it (46 shots meant 46 clicks). UI only, inside the approved assets_ui component; no server change.",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
     }
   ],
   "implementation": [
@@ -746,6 +752,21 @@
       "path": "tests/chrome-copy.test.ts",
       "component": "",
       "what": "Chrome copy helper: concurrent calls and finished copy untouched"
+    },
+    {
+      "path": "src/components/useGenerateAll.ts",
+      "component": "assets_ui",
+      "what": "Picks the shots that need a brief or sketch and runs generate on them one at a time; stops on request or after 2 failures in a row"
+    },
+    {
+      "path": "src/components/GenerateAllBar.tsx",
+      "component": "assets_ui",
+      "what": "Generate all button, progress, Stop and the summary of failed shots"
+    },
+    {
+      "path": "src/components/AssetsBoard.tsx",
+      "component": "assets_ui",
+      "what": "Shows the Generate all bar above the shot grid"
     }
   ],
   "review": [
@@ -991,6 +1012,12 @@
       "step": "final re-check: no open findings, R1-R13 each proven",
       "start": "2026-12-22T07:35:00Z",
       "end": "2026-12-22T07:45:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Generate all (builder unavailable in this session)",
+      "start": "2026-12-23T00:00:00Z",
+      "end": "2026-12-23T00:30:00Z"
     }
   ],
   "design_revisions": [

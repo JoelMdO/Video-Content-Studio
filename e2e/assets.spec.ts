@@ -37,6 +37,14 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   await expect(slot).toContainText("Sketch only");
   await expect(count).toHaveText(String(total));
 
+  // Generate all drafts every other shot, one at a time; a sketch is still not a final visual
+  const bar = page.getByTestId("generate-all");
+  await bar.getByRole("button", { name: `Generate all (${total - 1} shots)` }).click();
+  await expect(page.getByTestId("generate-all-summary")).toContainText(`Done: ${total - 1} of ${total - 1} shots generated`, { timeout: 60_000 });
+  await expect(page.getByTestId("slot-S01-02").getByLabel("Brief S01-02")).toHaveValue(/Mock brief for shot S01-02/);
+  await expect(bar.getByRole("button", { name: "Every shot has a brief and sketch" })).toBeDisabled();
+  await expect(count).toHaveText(String(total));
+
   // Joel copies files into the drop folder shown on the board; one matches a shot, one does not
   const drop = (await page.getByTestId("drop-path").textContent())!;
   fs.writeFileSync(path.join(drop, "S01-01-final.png"), PNG);

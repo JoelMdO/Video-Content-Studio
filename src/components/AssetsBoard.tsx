@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { TEMPLATES, TEMPLATE_NAMES, defaultFields, type TemplateName } from "@/remotion/templates";
 import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
+import { shotsToGenerate, useGenerateAll } from "./useGenerateAll";
+import { GenerateAllBar } from "./GenerateAllBar";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
 type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video" }>; visuals: Record<string, { source: "final" | "render"; mediaId: string } | null> };
@@ -65,6 +67,17 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
       setBusy("");
     }
   }
+
+  const generateOne = useCallback(async (code: string) => {
+    try {
+      await post({ action: "generate", code });
+    } catch (e) {
+      await post({ action: "scan" }).catch(() => {}); // show the real state after a failed shot
+      throw e;
+    }
+  }, [post]);
+  const markShot = useCallback((code: string) => setBusy(code ? `generate:${code}` : ""), []);
+  const all = useGenerateAll(generateOne, markShot);
 
   async function upload(code: string, file: File) {
     setError("");
@@ -143,6 +156,15 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
         </div>
       )}
       {error && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+
+      <GenerateAllBar
+        todo={shotsToGenerate(data.shots)}
+        state={all.state}
+        disabled={!!busy || !!view?.approved}
+        onStart={(codes) => { setError(""); all.start(codes); }}
+        onStop={all.stop}
+        onDismiss={all.dismiss}
+      />
 
       {[...sections.entries()].map(([i, shots]) => (
         <section key={i} aria-label={`Section ${i + 1}: ${shots[0].sectionTitle}`}>
@@ -241,3 +263,9 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
     </div>
   );
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Added "Generate all" (GenerateAllBar + useGenerateAll) above the shot grid.
+// Impact     : Uses the existing per-shot "generate" action; per-shot buttons are disabled while it runs. No server change.
