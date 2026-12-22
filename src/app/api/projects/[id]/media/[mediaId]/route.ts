@@ -12,7 +12,12 @@ export async function GET(req: Request, ctx: RouteContext<"/api/projects/[id]/me
   const file = row ? resolveMediaPath(row) : null;
   if (!row || !file) return Response.json({ error: "Not found" }, { status: 404 });
 
-  const size = fs.statSync(file).size;
+  let size: number;
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    return Response.json({ error: "Not found" }, { status: 404 }); // the file vanished after the check
+  }
   const headers: Record<string, string> = {
     "Content-Type": row.mime,
     "Accept-Ranges": "bytes",

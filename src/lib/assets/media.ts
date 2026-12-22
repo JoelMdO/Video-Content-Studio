@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
@@ -8,6 +8,17 @@ import { db, schema } from "../db";
 import { projectDir } from "../config";
 
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
+let uploadLimit = MAX_UPLOAD_BYTES;
+/** Tests use a small limit to try the cut-off on a body that has no content-length. */
+export function setUploadLimit(bytes: number) {
+  uploadLimit = bytes;
+}
+
+export class UploadTooLargeError extends Error {
+  constructor() {
+    super("The file is larger than the 2 GB limit.");
+  }
+}
 
 /** Allowed file types: extension -> mime. SVG is left out on purpose (it can carry scripts). */
 export const MEDIA_TYPES: Record<string, { kind: "image" | "video"; mime: string }> = {
@@ -38,7 +49,7 @@ export function validateUpload(file: { name: string; type: string; size: number 
   const t = mediaTypeOf(file.name);
   if (!t) throw new Error(`"${file.name}" is not an allowed file. Upload an image (png, jpg, webp, gif) or a video (mp4, mov, webm, mkv).`);
   if (!file.type.startsWith(`${t.kind}/`)) throw new Error(`"${file.name}" says it is "${file.type || "unknown"}", which does not match a ${t.kind} file.`);
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error(`"${file.name}" is larger than the 2 GB limit.`);
+  if (file.size > uploadLimit) throw new UploadTooLargeError();
   if (file.size <= 0) throw new Error(`"${file.name}" is empty.`);
   return t;
 }
@@ -88,20 +99,27 @@ export function storeExisting(info: Info, full: string, mime: string, kind: "ima
   return insertMedia({ ...info, mime, kind, bytes: fs.statSync(full).size, relPath: `media/${path.basename(full)}` });
 }
 
-/** Streams an upload to disk (never held fully in memory) and records it. */
+/**
+ * Streams an upload to disk, counting bytes as they arrive: past the limit it stops and deletes the
+ * partial file (so a body without content-length cannot grow without end).
+ */
 export async function storeStream(info: Info, body: ReadableStream<Uint8Array>, type: { mime: string; kind: "image" | "video" }) {
   const name = newMediaName(info.ext);
   const full = path.join(mediaFolder(info.projectId), name);
+  let bytes = 0;
+  const counter = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      bytes += chunk.length;
+      if (bytes > uploadLimit) cb(new UploadTooLargeError());
+      else cb(null, chunk);
+    },
+  });
   try {
-    await pipeline(Readable.fromWeb(body as never), fs.createWriteStream(full));
+    await pipeline(Readable.fromWeb(body as never), counter, fs.createWriteStream(full));
+    if (bytes === 0) throw new Error("The file is empty.");
   } catch (e) {
     fs.rmSync(full, { force: true });
     throw e;
-  }
-  const bytes = fs.statSync(full).size;
-  if (bytes > MAX_UPLOAD_BYTES) {
-    fs.rmSync(full, { force: true });
-    throw new Error("The file is larger than the 2 GB limit.");
   }
   return insertMedia({ ...info, mime: type.mime, kind: type.kind, bytes, relPath: `media/${name}` });
 }

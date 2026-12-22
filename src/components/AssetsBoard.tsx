@@ -5,14 +5,14 @@ import { TEMPLATES, TEMPLATE_NAMES, defaultFields, type TemplateName } from "@/r
 import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
-type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; media: Record<string, { kind: "image" | "video" }> };
+type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video" }> };
 
-type Props = { projectId: string; data?: Assets; onSteps: (s: StepsMap) => void };
+type Props = { projectId: string; data?: Assets; stale?: boolean; onSteps: (s: StepsMap) => void };
 
 const SCAN_EVERY_MS = 5000;
 
 /** One grid per section, one card per shot, with the checklist of shots that still have no final visual. */
-export function AssetsBoard({ projectId, data, onSteps }: Props) {
+export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const [view, setView] = useState<Omit<View, "steps"> | null>(null);
   const [busy, setBusy] = useState<string>(""); // "start" or "<action>:<code>"
   const [error, setError] = useState("");
@@ -70,11 +70,10 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
     setError("");
     setBusy(`upload:${code}`);
     try {
-      const form = new FormData();
-      form.set("file", file);
-      form.set("role", "final");
-      form.set("ref", code);
-      const res = await fetch(`/api/projects/${projectId}/media`, { method: "POST", body: form });
+      // the raw file is the body, so the server can stream it to disk
+      const res = await fetch(`/api/projects/${projectId}/media?ref=${encodeURIComponent(code)}&name=${encodeURIComponent(file.name)}`, {
+        method: "POST", headers: { "Content-Type": file.type }, body: file,
+      });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `Upload failed (${res.status})`);
       apply(body as View);
@@ -119,6 +118,13 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
         {view && (
           <div className="mt-3 border-t border-stone-200 pt-2 text-xs text-stone-600">
             <div>Drop folder: <code data-testid="drop-path" className="break-all">{view.dropPath}</code>. Name files like <code>S01-02-title.png</code>; they are picked up within a few seconds.</div>
+            {view.waiting.length > 0 && (
+              <div className="mt-1 text-amber-800" data-testid="waiting">
+                {view.approved
+                  ? <>Assets approved: reopen to link new files. Waiting: {view.waiting.join(", ")}</>
+                  : <>Still being copied: {view.waiting.join(", ")}</>}
+              </div>
+            )}
             {view.unmatched.length > 0 && (
               <div className="mt-1" data-testid="unmatched">
                 Not matched, left in the folder:
@@ -128,6 +134,14 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
           </div>
         )}
       </div>
+      {stale && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="rebuild">
+          The storyboard changed after these slots were made. Rebuild them to add, remove or update shots; work on unchanged shots is kept.
+          <button className="btn-secondary" disabled={!!busy} onClick={() => run("start", { action: "start" })}>
+            {busy === "start" ? "Rebuilding…" : "Rebuild slots from storyboard"}
+          </button>
+        </div>
+      )}
       {error && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
 
       {[...sections.entries()].map(([i, shots]) => (
@@ -189,7 +203,7 @@ export function AssetsBoard({ projectId, data, onSteps }: Props) {
                       >
                         {TEMPLATE_NAMES.map((n) => <option key={n} value={n}>{TEMPLATES[n].label}</option>)}
                       </select>
-                      {TEMPLATES[tpl.name as TemplateName].fields.map((f) => (
+                      {(TEMPLATES[tpl.name as TemplateName]?.fields ?? []).map((f) => (
                         <div key={f.key}>
                           <label className="label">{f.label}{f.required ? "" : " (optional)"}</label>
                           {f.multiline ? (

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TEMPLATE_NAMES } from "../remotion/templates";
 
 export const ArticleSchema = z.object({
   title: z.string(),
@@ -92,7 +93,7 @@ export type StoryboardSection = z.infer<typeof StoryboardSectionSchema>;
 export type Storyboard = z.infer<typeof StoryboardSchema>;
 
 /** The visual asset of every shot, built from the approved storyboard. */
-export const TemplateSchema = z.object({ name: z.string().min(1).max(60), fields: z.record(z.string(), z.string().max(500)) });
+export const TemplateSchema = z.object({ name: z.enum(TEMPLATE_NAMES), fields: z.record(z.string(), z.string().max(500)) });
 export const AssetShotSchema = z.object({
   code: z.string().regex(/^S\d{2}-\d{2}$/),
   sectionIndex: z.number().int().min(0),
@@ -213,4 +214,10 @@ export function buildAssets(board: Storyboard, previous?: Assets): Assets {
     });
   });
   return { shots };
+}
+
+/** True when the assets list the same shots (codes and visuals) as the storyboard, so no slot is missing, extra or for another visual. */
+export function assetsMatchBoard(assets: Assets, board: Storyboard) {
+  const want = buildAssets(board).shots;
+  return want.length === assets.shots.length && want.every((w, i) => w.code === assets.shots[i].code && w.visual === assets.shots[i].visual);
 }

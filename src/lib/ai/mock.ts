@@ -1,5 +1,7 @@
 import type { AiStep } from "../settings";
 
+let briefTakes = 0; // each mock brief differs, so tests can tell a new brief from an old one
+
 /** Canned outputs so the whole flow can be clicked through without a model (AI_PROVIDER=mock). */
 export function mockOutput(step: AiStep, prompt: string): unknown {
   switch (step) {
@@ -43,7 +45,7 @@ export function mockOutput(step: AiStep, prompt: string): unknown {
     }
     case "brief": {
       const m = prompt.match(/Shot (S\d{2}-\d{2})/);
-      return { brief: `Mock brief for shot ${m?.[1] ?? "?"}: a clean composition with the key subject centred, calm colours and room for the on-screen text.` };
+      return { brief: `Mock brief for shot ${m?.[1] ?? "?"} (take ${++briefTakes}): a clean composition with the key subject centred, calm colours and room for the on-screen text.` };
     }
     case "storyboard": {
       const m = prompt.match(/Section (\d+) of (\d+)/);

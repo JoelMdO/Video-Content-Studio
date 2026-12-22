@@ -10,6 +10,7 @@ export const SKETCH_NEGATIVE = "colour, photo, photorealistic, text, letters, wa
 const REQUEST_TIMEOUT_MS = 15_000;
 const TOTAL_TIMEOUT_MS = 5 * 60_000;
 const POLL_MS = 1000;
+const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 
 /** The SDXL text-to-image workflow in ComfyUI's API format (node ids as strings). */
 export function sketchWorkflow(prompt: string, seed: number, checkpoint: string) {
@@ -63,16 +64,22 @@ export async function makeSketchImage(prompt: string): Promise<SketchImage> {
   for (;;) {
     const res = await call(base, `/history/${encodeURIComponent(prompt_id)}`);
     if (res.ok) {
-      const history = (await res.json()) as Record<string, { status?: { status_str?: string }; outputs?: Record<string, { images?: { filename: string; subfolder: string; type: string }[] }> }>;
+      const history = (await res.json()) as Record<string, { status?: { status_str?: string; completed?: boolean }; outputs?: Record<string, { images?: { filename: string; subfolder: string; type: string }[] }> }>;
       const entry = history[prompt_id];
       if (entry?.status?.status_str === "error") throw new Error(`ComfyUI (${base}) failed to draw the sketch. Check its console.`);
       const image = Object.values(entry?.outputs ?? {}).flatMap((o) => o.images ?? [])[0];
+      if (!image && entry && (entry.status?.completed || entry.status?.status_str === "success")) {
+        throw new Error(`ComfyUI (${base}) finished the job but returned no image. Check the workflow and the model "${checkpoint}".`);
+      }
       if (image) {
         const q = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: image.type });
         const file = await call(base, `/view?${q}`);
         const mime = file.headers.get("content-type") || "";
         if (!file.ok || !mime.startsWith("image/")) throw new Error(`ComfyUI (${base}) did not return the image (${file.status}).`);
-        return { data: Buffer.from(await file.arrayBuffer()), mime: mime.split(";")[0], model: `comfyui:${checkpoint}` };
+        if (Number(file.headers.get("content-length") || 0) > MAX_IMAGE_BYTES) throw new Error(`ComfyUI (${base}) returned an image over 50 MB; it was refused.`);
+        const data = Buffer.from(await file.arrayBuffer());
+        if (data.length > MAX_IMAGE_BYTES) throw new Error(`ComfyUI (${base}) returned an image over 50 MB; it was refused.`);
+        return { data, mime: mime.split(";")[0], model: `comfyui:${checkpoint}` };
       }
     }
     if (Date.now() > deadline) throw new Error(`ComfyUI (${base}) took longer than 5 minutes; the sketch was dropped.`);

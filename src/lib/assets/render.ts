@@ -1,10 +1,11 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { nanoid } from "nanoid";
-import { framesFor, parseFields } from "../../remotion/templates";
+import { framesFor, parseFields, type TemplateName } from "../../remotion/templates";
 import { findShot, updateShots } from "./store";
 import { mediaFolder, storeExisting } from "./media";
 
@@ -28,11 +29,8 @@ async function serveUrl() {
   }
 }
 
-let chromeCacheDir = path.join(os.homedir(), "Library", "Caches", "content-studio", "chrome-headless-shell");
-/** Where Remotion's Chrome is run from. Chrome cannot run from inside ~/Documents (macOS blocks it), so it lives in the user's cache folder. Tests can point it elsewhere. */
-export function setChromeCacheDir(dir: string) {
-  chromeCacheDir = dir;
-}
+// Chrome cannot run from inside ~/Documents (macOS blocks it), so it runs from the user's cache folder.
+const chromeCacheDir = path.join(os.homedir(), "Library", "Caches", "content-studio", "chrome-headless-shell");
 
 /**
  * Makes sure Remotion's headless Chrome is downloaded, then keeps a copy of its folder in the cache
@@ -55,14 +53,20 @@ async function chromeExecutable(ensureBrowser: typeof import("@remotion/renderer
     const marker = path.join(dest, ".copy-complete");
     const exe = path.join(dest, path.basename(source));
     if (!fs.existsSync(marker) || !fs.existsSync(exe)) {
-      const partial = `${dest}.partial-${process.pid}`;
-      fs.rmSync(partial, { recursive: true, force: true });
-      fs.rmSync(dest, { recursive: true, force: true });
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.cpSync(srcDir, partial, { recursive: true });
-      fs.chmodSync(path.join(partial, path.basename(source)), 0o755);
-      fs.writeFileSync(path.join(partial, ".copy-complete"), new Date().toISOString());
-      fs.renameSync(partial, dest);
+      const partial = `${dest}.partial-${process.pid}-${nanoid(6)}`;
+      await fsp.mkdir(path.dirname(dest), { recursive: true });
+      await fsp.cp(srcDir, partial, { recursive: true }); // async: the server stays responsive while copying
+      await fsp.chmod(path.join(partial, path.basename(source)), 0o755);
+      await fsp.writeFile(path.join(partial, ".copy-complete"), new Date().toISOString());
+      await fsp.rm(dest, { recursive: true, force: true });
+      try {
+        await fsp.rename(partial, dest);
+      } catch (e) {
+        // another render finished the same copy first: use theirs
+        const code = (e as NodeJS.ErrnoException).code;
+        await fsp.rm(partial, { recursive: true, force: true });
+        if (!((code === "ENOTEMPTY" || code === "EEXIST") && fs.existsSync(marker))) throw e;
+      }
     }
     return exe;
   } catch (e) {
@@ -91,7 +95,7 @@ export async function probeClip(file: string) {
  * Fills a template with the fields and renders a ProRes 4444 clip with alpha that lasts the shot's
  * duration. Any failure leaves the shot's earlier render untouched.
  */
-export async function renderTemplate(projectId: string, code: string, template: { name: string; fields: Record<string, string> }) {
+export async function renderTemplate(projectId: string, code: string, template: { name: TemplateName; fields: Record<string, string> }) {
   const shot = findShot(projectId, code);
   if (shot.assetType !== "animated-template") throw new Error(`Shot ${code} is not an animated template shot.`);
   const props = { durationSec: shot.durationSec, fields: parseFields(template.name, template.fields) };

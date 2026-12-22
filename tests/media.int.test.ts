@@ -1,28 +1,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { POST as upload } from "@/app/api/projects/[id]/media/route";
 import { GET as stream } from "@/app/api/projects/[id]/media/[mediaId]/route";
 import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
-import { MAX_UPLOAD_BYTES, validateUpload } from "@/lib/assets/media";
+import { MAX_UPLOAD_BYTES, setUploadLimit, validateUpload } from "@/lib/assets/media";
 import { deleteProject } from "@/lib/projects";
-import { projectWithAssets } from "./helpers";
+import { projectWithAssets, uploadRaw } from "./helpers";
 
-async function send(id: string, file: File, ref = "S01-01") {
-  const form = new FormData();
-  form.set("file", file);
-  form.set("role", "final");
-  form.set("ref", ref);
-  const res = await upload(new Request("http://test/api", { method: "POST", body: form }), { params: Promise.resolve({ id }) } as never);
-  return { status: res.status, json: (await res.json()) as { mediaId?: string; error?: string } };
+async function send(id: string, file: { name: string; type: string; body: BodyInit | ReadableStream<Uint8Array> }, ref = "S01-01") {
+  return uploadRaw(id, file, ref);
 }
 
 async function get(id: string, mediaId: string, headers: Record<string, string> = {}) {
   return stream(new Request("http://test/api", { headers }), { params: Promise.resolve({ id, mediaId }) } as never);
 }
 
-const png = () => new File([Buffer.from("89504e470d0a1a0a", "hex")], "shot.png", { type: "image/png" });
+const png = () => ({ name: "shot.png", type: "image/png", body: Buffer.from("89504e470d0a1a0a", "hex") });
 
 describe("media files", () => {
   it("R11: accepts only image or video files under the size limit, under a generated name", async () => {
@@ -34,14 +28,14 @@ describe("media files", () => {
     expect(row.path).toMatch(/^media\/[\w-]+\.png$/); // generated, the client's file name is not used
     expect(fs.existsSync(path.join(projectDir(id), row.path))).toBe(true);
 
-    const video = await send(id, new File(["x"], "clip.mp4", { type: "video/mp4" }));
+    const video = await send(id, { name: "clip.mp4", type: "video/mp4", body: "x" });
     expect(video.status).toBe(200);
 
     for (const bad of [
-      new File(["x"], "run.exe", { type: "application/octet-stream" }),
-      new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" }),
-      new File(["<html>"], "page.png", { type: "text/html" }), // type does not match the extension
-      new File(["x"], "clip.png", { type: "video/mp4" }),
+      { name: "run.exe", type: "application/octet-stream", body: "x" },
+      { name: "logo.svg", type: "image/svg+xml", body: "<svg/>" },
+      { name: "page.png", type: "text/html", body: "<html>" }, // type does not match the extension
+      { name: "clip.png", type: "video/mp4", body: "x" },
     ]) {
       const r = await send(id, bad);
       expect(r.status, bad.name).toBe(400);
@@ -51,9 +45,22 @@ describe("media files", () => {
     // size limit: 2 GB, checked from the declared size
     expect(() => validateUpload({ name: "big.mp4", type: "video/mp4", size: MAX_UPLOAD_BYTES + 1 })).toThrow(/2 GB/);
     expect(() => validateUpload({ name: "ok.mp4", type: "video/mp4", size: MAX_UPLOAD_BYTES })).not.toThrow();
-    const huge = await upload(new Request("http://test/api", { method: "POST", headers: { "content-length": String(MAX_UPLOAD_BYTES * 2) }, body: new FormData() }), { params: Promise.resolve({ id }) } as never);
-    expect(huge.status).toBe(413);
-    expect(db.select().from(schema.media).all().filter((m) => m.projectId === id)).toHaveLength(2);
+    // a declared size over the limit is refused before anything is written
+    expect((await uploadRaw(id, { name: "big.mp4", type: "video/mp4", body: "x" }, "S01-01", { "content-length": String(MAX_UPLOAD_BYTES * 2) })).status).toBe(413);
+    // a chunked body with no content-length is cut off at the limit and the partial file is deleted
+    setUploadLimit(10);
+    try {
+      const chunks = ["12345", "67890", "abcde"];
+      const body = new ReadableStream<Uint8Array>({ start(c) { for (const x of chunks) c.enqueue(new TextEncoder().encode(x)); c.close(); } });
+      const cut = await send(id, { name: "chunked.mp4", type: "video/mp4", body });
+      expect(cut.status).toBe(413);
+      const ok = await send(id, { name: "small.mp4", type: "video/mp4", body: "1234567890" });
+      expect(ok.status).toBe(200);
+    } finally {
+      setUploadLimit(MAX_UPLOAD_BYTES);
+    }
+    expect(fs.readdirSync(path.join(projectDir(id), "media")).length).toBe(db.select().from(schema.media).all().filter((m) => m.projectId === id).length);
+    expect(db.select().from(schema.media).all().filter((m) => m.projectId === id)).toHaveLength(3);
   });
 
   it("R11: serves only files recorded for that project from inside its folder", async () => {
@@ -82,6 +89,10 @@ describe("media files", () => {
     expect((await get(a, evil(path.join(projectDir(b), "secret.txt")))).status).toBe(404);
     fs.symlinkSync(path.join(projectDir(b), "secret.txt"), path.join(projectDir(a), "media", "link.png"));
     expect((await get(a, evil("media/link.png"))).status).toBe(404);
+
+    const gone = db.select().from(schema.media).all().find((m) => m.id === json.mediaId)!;
+    fs.rmSync(path.join(projectDir(a), gone.path)); // a recorded file that vanished is a 404, not an error
+    expect((await get(a, json.mediaId!)).status).toBe(404);
 
     deleteProject(a);
     expect(fs.existsSync(projectDir(b))).toBe(true);

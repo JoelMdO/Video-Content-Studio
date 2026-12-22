@@ -4,7 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, schema } from "./db";
 import { DATA_DIR } from "./config";
-import { ALL_STEPS, STEP_SCHEMAS, missingCodes, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
+import { ALL_STEPS, STEP_SCHEMAS, assetsMatchBoard, missingCodes, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
 import { getSettings, type PipelineAiStep } from "./settings";
 import { generateBeats, generateHooks, generateNarrative, generateScript, generateStoryboard } from "./ai/generate";
 
@@ -37,10 +37,11 @@ export function createProject(input: { title: string; sourceUrl?: string; langua
 }
 
 export function deleteProject(id: string) {
+  // the project folder first (only for ids shaped like ours, never a path), then the rows:
+  // a failure leaves the project in place instead of rows without files
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) fs.rmSync(path.join(DATA_DIR, "projects", id), { recursive: true, force: true });
   db.delete(schema.stepVersions).where(eq(schema.stepVersions.projectId, id)).run();
   db.delete(schema.media).where(eq(schema.media.projectId, id)).run();
-  // the project folder (media, drop): only for ids shaped like ours, never a path
-  if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) fs.rmSync(path.join(DATA_DIR, "projects", id), { recursive: true, force: true });
   db.delete(schema.projects).where(eq(schema.projects.id, id)).run();
 }
 
@@ -75,7 +76,15 @@ export function getSteps(projectId: string): Partial<Record<StepKey, StepState>>
     const prev = previousStep(s.key);
     const cur = out[s.key];
     const up = prev ? out[prev] : undefined;
+    if (s.key === "assets") continue; // judged below by what is in it, not by time
     if (cur && up && up.status === "approved" && cur.createdAt < up.createdAt) cur.stale = true;
+  }
+  // The slots are out of date when they no longer list the approved storyboard's shots.
+  const board = out.storyboard;
+  if (out.assets && board?.status === "approved") {
+    const b = STEP_SCHEMAS.storyboard.safeParse(board.data);
+    const a = STEP_SCHEMAS.assets.safeParse(out.assets.data);
+    out.assets.stale = !b.success || !a.success || !assetsMatchBoard(a.data, b.data);
   }
   return out;
 }
@@ -156,6 +165,9 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
       }
     }
     if (step === "assets") {
+      const slots = STEP_SCHEMAS.assets.parse(JSON.parse(row.data));
+      const board = STEP_SCHEMAS.storyboard.parse(JSON.parse(latestRow(projectId, "storyboard")!.data));
+      if (!assetsMatchBoard(slots, board)) throw new Error("The storyboard changed: rebuild the slots first (Rebuild slots from storyboard).");
       const missing = missingCodes(STEP_SCHEMAS.assets.parse(JSON.parse(row.data)));
       if (missing.length) throw new Error(`Cannot approve: ${missing.length} shot${missing.length === 1 ? " has" : "s have"} no final file or rendered clip yet: ${missing.join(", ")}.`);
     }

@@ -199,7 +199,7 @@ export function Workspace() {
         {!unlocked ? (
           <div className="card text-sm text-stone-600">Approve the previous step to unlock this one.</div>
         ) : active === "assets" ? (
-          <AssetsBoard projectId={id} data={current?.data as Assets | undefined} onSteps={setSteps as (s: Steps) => void} />
+          <AssetsBoard projectId={id} data={current?.data as Assets | undefined} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
         ) : !current ? (
           <div className="card text-sm text-stone-600">
             {busy === "generate"

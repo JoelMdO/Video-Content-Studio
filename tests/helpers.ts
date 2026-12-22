@@ -1,3 +1,4 @@
+import { POST as uploadPost } from "@/app/api/projects/[id]/media/route";
 import { POST as assetsPost } from "@/app/api/projects/[id]/assets/route";
 import { POST, GET } from "@/app/api/projects/[id]/steps/[step]/route";
 import { PUT as putSettings } from "@/app/api/settings/route";
@@ -69,5 +70,20 @@ export async function projectWithAssets(edit?: (board: any) => void) { // eslint
 
 export async function assets(id: string, body: unknown) {
   const res = await assetsPost(new Request("http://test/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+export async function projectSteps(id: string) {
+  const { GET } = await import("@/app/api/projects/[id]/route");
+  const res = await GET(new Request("http://test/api"), { params: Promise.resolve({ id }) } as never);
+  return ((await res.json()) as any).steps; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+/** Uploads a file the way the board does: the raw file is the body, ref and name are in the query. */
+export async function uploadRaw(id: string, file: { name: string; type: string; body: BodyInit | ReadableStream<Uint8Array> }, ref = "S01-01", extra: Record<string, string> = {}) {
+  const url = `http://test/api?ref=${encodeURIComponent(ref)}&name=${encodeURIComponent(file.name)}`;
+  const init: RequestInit & { duplex?: "half" } = { method: "POST", headers: { "content-type": file.type, ...extra }, body: file.body as BodyInit };
+  if (file.body instanceof ReadableStream) init.duplex = "half";
+  const res = await uploadPost(new Request(url, init), { params: Promise.resolve({ id }) } as never);
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }

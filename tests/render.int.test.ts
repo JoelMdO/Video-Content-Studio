@@ -33,6 +33,13 @@ describe("animated template render", () => {
     expect(Number(probe.format.duration)).toBeGreaterThan(0.9);
     expect(Number(probe.format.duration)).toBeLessThan(1.15);
 
+    // real transparency: in a frame of the clip the corner is see-through and the panel in the middle is not
+    const env = { ...process.env, PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` };
+    const rgba = execFileSync("ffmpeg", ["-v", "error", "-ss", "0.7", "-i", path.join(projectDir(id), row.path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { env, maxBuffer: 64 * 1024 * 1024 });
+    expect(rgba.length).toBe(1920 * 1080 * 4);
+    expect(rgba[3]).toBe(0); // top-left corner: alpha 0
+    expect(rgba[(540 * 1920 + 960) * 4 + 3]).toBeGreaterThan(200); // centre: the panel is opaque
+
     // a bad template or a non-template shot is refused and the earlier render stays
     expect((await assets(id, { action: "render", code: "S01-01", template: { name: "stat", fields: { value: "" } } })).status).toBe(400);
     expect((await assets(id, { action: "render", code: "S01-02", template: { name: "stat", fields: { value: "1", label: "x" } } })).json.error).toMatch(/not an animated template/);

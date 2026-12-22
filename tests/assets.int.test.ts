@@ -3,12 +3,10 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { POST as upload } from "@/app/api/projects/[id]/media/route";
 import { GET as getSettings } from "@/app/api/settings/route";
 import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
-import { assets, history, projectWithApprovedScript, projectWithAssets, setSettings, step } from "./helpers";
-import { DROP_SETTLE_MS } from "@/lib/assets/drop";
+import { assets, history, uploadRaw, projectSteps, projectWithApprovedScript, projectWithAssets, setSettings, step } from "./helpers";
 
 const mock = { provider: "mock", model: "mock" };
 const allMock = { narrative: mock, beats: mock, hooks: mock, script: mock, storyboard: mock, brief: mock };
@@ -19,17 +17,14 @@ describe("assets step", () => {
   it("R1: refuses every asset action while the storyboard is not approved", async () => {
     const id = await projectWithApprovedScript();
     await step(id, "storyboard", { action: "generate" }); // generated but not approved
-    for (const body of [{ action: "start" }, { action: "approve" }, { action: "unapprove" }, { action: "scan" }, { action: "save", edits: [] }, { action: "brief", code: "S01-01" }, { action: "sketch", code: "S01-01" }, { action: "generate", code: "S01-01" }]) {
+    for (const body of [{ action: "start" }, { action: "approve" }, { action: "unapprove" }, { action: "scan" }, { action: "save", edits: [] }, { action: "brief", code: "S01-01" }, { action: "sketch", code: "S01-01" }, { action: "generate", code: "S01-01" }, { action: "render", code: "S01-01", template: { name: "stat", fields: { value: "1", label: "x" } } }]) {
       const r = await assets(id, body);
       expect(r.status, JSON.stringify(body)).toBe(400);
       expect(r.json.error).toContain("Approve the storyboard first");
     }
     const viaSteps = await step(id, "assets", { action: "approve" });
     expect(viaSteps.status).toBe(400);
-    const form = new FormData();
-    form.set("file", new File(["x"], "a.png", { type: "image/png" }));
-    form.set("ref", "S01-01");
-    const up = await upload(new Request("http://test/api", { method: "POST", body: form }), { params: Promise.resolve({ id }) } as never);
+    const up = await uploadRaw(id, { name: "a.png", type: "image/png", body: "x" });
     expect(up.status).toBe(400);
     expect(db.select().from(schema.media).all().filter((m) => m.projectId === id)).toHaveLength(0);
     expect(await history(id, "assets")).toHaveLength(0);
@@ -80,6 +75,12 @@ describe("brief and sketch", () => {
     expect(t.sketchId).toBeUndefined();
     expect((await assets(id, { action: "sketch", code: "S01-02" })).json.error).toMatch(/animated template/i);
     expect((await assets(id, { action: "brief", code: "S99-99" })).status).toBe(400);
+    // saved templates are checked: unknown names and fields the template cannot render are refused
+    const badName = await assets(id, { action: "save", edits: [{ code: "S01-02", template: { name: "spin", fields: {} } }] });
+    expect(badName.status).toBe(400);
+    const badFields = await assets(id, { action: "save", edits: [{ code: "S01-02", template: { name: "stat", fields: { value: "" } } }] });
+    expect(badFields.status).toBe(400);
+    expect((await assets(id, { action: "save", edits: [{ code: "S01-02", template: { name: "stat", fields: { value: "5", label: "x" } } }] })).status).toBe(200);
   });
 
   it("R4: queues the sketch workflow on ComfyUI, waits for the result and stores the image", async () => {
@@ -122,6 +123,37 @@ describe("brief and sketch", () => {
     expect(row.model).toBe("comfyui:test-model.safetensors");
   });
 
+  it("R5: stops at once when ComfyUI finishes without an image, and refuses an image over 50 MB", async () => {
+    await setSettings(allMock);
+    const id = await projectWithAssets();
+    let mode: "empty" | "huge" = "empty";
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url!, "http://x");
+      res.setHeader("content-type", "application/json");
+      if (req.method === "POST") { req.resume(); req.on("end", () => res.end(JSON.stringify({ prompt_id: "job2" }))); }
+      else if (url.pathname.startsWith("/history/")) {
+        res.end(JSON.stringify({ job2: mode === "empty" ? { status: { completed: true, status_str: "success" }, outputs: {} } : { outputs: { "9": { images: [{ filename: "a.png", subfolder: "", type: "output" }] } } } }));
+      } else { res.setHeader("content-type", "image/png"); res.setHeader("content-length", String(60 * 1024 * 1024)); res.write("x"); setTimeout(() => res.destroy(), 200); }
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const saved = { provider: process.env.AI_PROVIDER, url: process.env.COMFYUI_URL };
+    process.env.AI_PROVIDER = "real";
+    process.env.COMFYUI_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const t = Date.now();
+      const none = await assets(id, { action: "sketch", code: "S01-01" });
+      expect(Date.now() - t).toBeLessThan(4000); // no five-minute wait
+      expect(none.json.error).toMatch(/ComfyUI .*no image/);
+      mode = "huge";
+      const huge = await assets(id, { action: "sketch", code: "S01-01" });
+      expect(huge.json.error).toMatch(/ComfyUI .*over 50 MB/);
+    } finally {
+      process.env.AI_PROVIDER = saved.provider; process.env.COMFYUI_URL = saved.url;
+      server.close();
+    }
+    expect((await shotOf(id, "S01-01")).sketchId).toBeUndefined();
+  });
+
   it("R5: names the failing service and keeps the earlier brief and sketch", async () => {
     await setSettings(allMock);
     const id = await projectWithAssets();
@@ -141,6 +173,7 @@ describe("brief and sketch", () => {
       process.env.AI_PROVIDER = savedProvider;
     }
     expect((await shotOf(id, "S01-01")).sketchId).toBe(before.sketchId);
+    expect((await shotOf(id, "S01-01")).brief).toBe(before.brief); // generate is all or nothing: no new brief without its sketch
 
     // model down: Ollama on a closed port; the earlier brief stays
     await setSettings({ ...allMock, brief: { provider: "ollama", model: "qwen-test" } });
@@ -170,24 +203,19 @@ describe("brief and sketch", () => {
 });
 
 async function uploadFinal(id: string, code: string, name = "final.png", type = "image/png") {
-  const form = new FormData();
-  form.set("file", new File([Buffer.from("89504e470d0a1a0a", "hex")], name, { type }));
-  form.set("role", "final");
-  form.set("ref", code);
-  const res = await upload(new Request("http://test/api", { method: "POST", body: form }), { params: Promise.resolve({ id }) } as never);
-  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  return uploadRaw(id, { name, type, body: Buffer.from("89504e470d0a1a0a", "hex") }, code);
 }
 
-const settle = (file: string) => { const old = new Date(Date.now() - DROP_SETTLE_MS - 5000); fs.utimesSync(file, old, old); };
+const scan = async (id: string) => { await assets(id, { action: "scan" }); return assets(id, { action: "scan" }); }; // a file is linked once two scans saw it unchanged
 
 describe("drop folder, uploads, checklist and approval", () => {
   it("R6: moves files named with a shot code into media and links them as the final file; leaves the rest", async () => {
     const id = await projectWithAssets();
     const drop = path.join(projectDir(id), "drop");
     const files: Record<string, string> = { "S01-02_title card.png": "a", "s01-01.MOV": "b", "notes.txt": "c", "S99-01.png": "d", "final S01-01.png": "e", "S02-01.blend": "f" };
-    for (const [name, text] of Object.entries(files)) { fs.mkdirSync(drop, { recursive: true }); fs.writeFileSync(path.join(drop, name), text); settle(path.join(drop, name)); }
+    for (const [name, text] of Object.entries(files)) { fs.mkdirSync(drop, { recursive: true }); fs.writeFileSync(path.join(drop, name), text); }
 
-    const r = await assets(id, { action: "scan" });
+    const r = await scan(id);
     expect(r.status).toBe(200);
     const s1 = await shotOf(id, "S01-01");
     const s2 = await shotOf(id, "S01-02");
@@ -205,21 +233,50 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect(r.json.checklist).toContain("S02-01");
   });
 
-  it("R6: waits for a file that is still being copied, and does not link twice", async () => {
+  it("R6: waits for a file that is still being copied (size still changing), and does not link twice", async () => {
     const id = await projectWithAssets();
     const file = path.join(projectDir(id), "drop", "S02-02.png");
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, "growing");
     await assets(id, { action: "scan" });
+    fs.appendFileSync(file, " and growing"); // the copy is still running
+    await assets(id, { action: "scan" });
     expect((await shotOf(id, "S02-02")).finalId).toBeUndefined();
     expect(fs.existsSync(file)).toBe(true);
-    settle(file);
-    await assets(id, { action: "scan" });
+    const mid = await assets(id, { action: "scan" }); // unchanged since the last scan: done
     const linked = (await shotOf(id, "S02-02")).finalId;
     expect(linked).toBeTruthy();
+    expect(mid.json.waiting).toEqual([]);
     const versions = (await history(id, "assets")).length;
     await assets(id, { action: "scan" });
     expect((await history(id, "assets")).length).toBe(versions); // nothing new, no new version
+  });
+
+  it("R6: several files for one code link the newest and list the others as duplicates; approved assets do not link", async () => {
+    const id = await projectWithAssets();
+    const drop = path.join(projectDir(id), "drop");
+    fs.mkdirSync(drop, { recursive: true });
+    fs.writeFileSync(path.join(drop, "S01-01_old.png"), "old");
+    fs.writeFileSync(path.join(drop, "S01-01_new.png"), "new");
+    const t = Date.now() / 1000;
+    fs.utimesSync(path.join(drop, "S01-01_old.png"), t - 100, t - 100);
+    fs.utimesSync(path.join(drop, "S01-01_new.png"), t - 10, t - 10);
+    const r = await scan(id);
+    const row = db.select().from(schema.media).all().find((m) => m.id === r.json.steps.assets.data.shots[0].finalId)!;
+    expect(fs.readFileSync(path.join(projectDir(id), row.path), "utf8")).toBe("new");
+    expect(fs.existsSync(path.join(drop, "S01-01_old.png"))).toBe(true);
+    expect(r.json.unmatched).toEqual([{ name: "S01-01_old.png", reason: expect.stringContaining("duplicate code") }]);
+
+    // with everything final and approved, a new file waits instead of reopening the step
+    const codes = r.json.checklist as string[];
+    for (const c of codes) await uploadFinal(id, c);
+    expect((await assets(id, { action: "approve" })).status).toBe(200);
+    fs.writeFileSync(path.join(drop, "S01-02_late.png"), "late");
+    const late = await scan(id);
+    expect(late.json.approved).toBe(true);
+    expect(late.json.waiting).toContain("S01-02_late.png");
+    expect(late.json.steps.assets.status).toBe("approved");
+    expect(fs.existsSync(path.join(drop, "S01-02_late.png"))).toBe(true);
   });
 
   it("R7: an uploaded final file is linked to its shot and replaces the sketch", async () => {
@@ -270,10 +327,35 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect(ok.status).toBe(200);
     expect(ok.json.steps.assets.status).toBe("approved");
     expect(ok.json.checklist).toEqual([]);
-    // re-approving the storyboard makes the assets stale
+  });
+
+  it("R10: stale slots cannot be approved or cleared by linking; rebuilding picks up the new shot", async () => {
+    const id = await projectWithAssets();
+    const codes = (await assets(id, { action: "scan" })).json.checklist as string[];
+    for (const c of codes) await uploadFinal(id, c);
+    expect((await assets(id, { action: "approve" })).status).toBe(200);
+    expect((await projectSteps(id)).assets.stale).toBe(false);
+
+    // the storyboard gets one more shot in section 1 and is approved again
     await step(id, "storyboard", { action: "unapprove" });
+    const board = (await history(id, "storyboard"))[0].data;
+    board.sections[0].shots.push({ visual: "A new shot", onScreenText: "", durationSec: 2, assetType: "b-roll" });
+    await step(id, "storyboard", { action: "save", data: board });
     await step(id, "storyboard", { action: "approve" });
-    const steps = (await (await (await import("@/app/api/projects/[id]/route")).GET(new Request("http://test/api"), { params: Promise.resolve({ id }) } as never)).json()).steps;
-    expect(steps.assets.stale).toBe(true);
+
+    expect((await projectSteps(id)).assets.stale).toBe(true);
+    await assets(id, { action: "unapprove" });
+    const refused = await assets(id, { action: "approve" });
+    expect(refused.status).toBe(400);
+    expect(refused.json.error).toContain("storyboard changed");
+    await uploadFinal(id, "S01-01", "again.png"); // linking does not make them current
+    expect((await projectSteps(id)).assets.stale).toBe(true);
+    expect((await assets(id, { action: "approve" })).status).toBe(400);
+
+    const rebuilt = await assets(id, { action: "start" });
+    expect(rebuilt.json.checklist).toEqual(["S01-03"]); // old work kept, the new shot is open
+    expect((await projectSteps(id)).assets.stale).toBe(false);
+    await uploadFinal(id, "S01-03");
+    expect((await assets(id, { action: "approve" })).status).toBe(200);
   });
 });
