@@ -1,0 +1,440 @@
+{
+  "id": "003-postproduction",
+  "title": "Phase 4a: Voiceover in Joel's cloned voice, captions, and the DaVinci Resolve package",
+  "route": "feature",
+  "branch": "feat/003-postproduction",
+  "spec": "specs/Blog to Video Studio Product Spec.md (Build plan step 4: P0.7 voiceover, P0.10 DaVinci handoff). The P1 items (thumbnail, title and description, music, template library) are a later change (Phase 4b).",
+  "summary": "After the visual assets are approved, the studio speaks the script in Joel's cloned voice, one take per sentence, with a re-take for any sentence and the option to upload a real recording for a section. Once the voiceover is approved, each section's shots are fitted to the real length of its audio. Then one click exports a DaVinci Resolve package: a folder of named media, one voiceover file per section, an SRT caption file, and an FCPXML timeline with every shot in storyboard order over its voiceover. The voice engine (Chatterbox Multilingual, local) is installed, started and stopped from the studio, like ComfyUI, so Joel never runs a script.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "While the assets step is not approved, the system shall refuse every voiceover and export action.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R2",
+      "text": "When Joel saves a voice reference recording of 5 to 60 seconds in Settings, the system shall clone his voice from it for every generated take.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R3",
+      "text": "When Joel generates a section's voiceover, the system shall split the section's narration into sentences and make one take per sentence in his cloned voice, in the project language.",
+      "risk": "high",
+      "tests": "2 integration"
+    },
+    {
+      "id": "R4",
+      "text": "When Joel re-takes a sentence, the system shall replace only that sentence's take and rebuild the section audio.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R5",
+      "text": "When Joel uploads a recording for a section, the system shall use it for that section instead of the generated takes.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R6",
+      "text": "While a section has audio, the voiceover board shall let Joel play the whole section and each sentence take.",
+      "risk": "low",
+      "tests": "1 e2e"
+    },
+    {
+      "id": "R7",
+      "text": "If the voice engine fails for a sentence, then the system shall return an error that names the voice engine and keep that sentence's earlier take.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R8",
+      "text": "If any section has no audio, then the system shall refuse to approve the voiceover and name the sections.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R9",
+      "text": "When the voiceover is approved, the system shall scale each section's shot durations so that they add up to the length of that section's audio.",
+      "risk": "high",
+      "tests": "1 unit + 1 integration"
+    },
+    {
+      "id": "R10",
+      "text": "When Joel exports, the system shall write a package folder with one media file per shot named by its shot code, one voiceover file per section, an SRT caption file and an FCPXML timeline.",
+      "risk": "high",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R11",
+      "text": "The FCPXML timeline shall place every shot in storyboard order on the video track and every section's voiceover on the audio track, each at its fitted start and length.",
+      "risk": "high",
+      "tests": "1 unit + 1 manual import in Resolve (A3)"
+    },
+    {
+      "id": "R12",
+      "text": "The system shall time each caption from its sentence take, in lines of at most 42 characters and cues of at most 2 lines.",
+      "risk": "medium",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R13",
+      "text": "If a shot's video file is shorter than its fitted length, then the export shall list the shot in the package report.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R14",
+      "text": "While the voice engine is not installed or not running, the voiceover board shall offer a button that installs or starts it, and stop only an engine the studio started.",
+      "risk": "high",
+      "tests": "2 integration"
+    }
+  ],
+  "architecture": {
+    "components": [
+      {
+        "id": "workspace",
+        "name": "Workspace stepper: Phase 4 group (Voiceover, Export)",
+        "path": "src/components/Workspace.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "voice_ui",
+        "name": "Voiceover board: sections, sentences, play, re-take, upload, approve",
+        "path": "src/components/VoiceoverBoard.tsx",
+        "layer": "ui",
+        "status": "new"
+      },
+      {
+        "id": "engine_panel",
+        "name": "Voice engine panel: install / start / stop (same pattern as ComfyPanel)",
+        "path": "src/components/VoiceEnginePanel.tsx",
+        "layer": "ui",
+        "status": "new"
+      },
+      {
+        "id": "export_ui",
+        "name": "Export page: export button, package path, report, open in Finder",
+        "path": "src/components/ExportPanel.tsx",
+        "layer": "ui",
+        "status": "new"
+      },
+      {
+        "id": "settings_ui",
+        "name": "Settings: voice reference recording, voice style (exaggeration, pace)",
+        "path": "src/components/SettingsForm.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "voice_api",
+        "name": "POST /api/projects/[id]/voiceover (start, generate, retake, upload, approve), GET/POST /api/voice-engine",
+        "path": "src/app/api/",
+        "layer": "api",
+        "status": "new"
+      },
+      {
+        "id": "export_api",
+        "name": "POST /api/projects/[id]/export",
+        "path": "src/app/api/projects/[id]/export/route.ts",
+        "layer": "api",
+        "status": "new"
+      },
+      {
+        "id": "voice_lib",
+        "name": "Voiceover service: sentence split, takes, section mix (ffmpeg), captions, shot re-fit",
+        "path": "src/lib/voice/",
+        "layer": "service",
+        "status": "new"
+      },
+      {
+        "id": "export_lib",
+        "name": "Export: media naming and copy, SRT, FCPXML, report",
+        "path": "src/lib/export/",
+        "layer": "service",
+        "status": "new"
+      },
+      {
+        "id": "engine",
+        "name": "Voice engine: small local Python server (Chatterbox Multilingual) in its own Python 3.11 venv",
+        "path": "voice-engine/server.py; venv in ~/Library/Application Support/content-studio/voice-engine",
+        "layer": "service",
+        "status": "new"
+      },
+      {
+        "id": "db",
+        "name": "SQLite: media kind audio; voiceover and export steps in step_versions",
+        "path": "src/lib/db",
+        "layer": "data",
+        "status": "changed"
+      },
+      {
+        "id": "files",
+        "name": "Project folder: audio/, export/<date-time>/ (media, audio, captions.srt, timeline.fcpxml, report.txt)",
+        "path": "DATA_DIR/projects/<id>/",
+        "layer": "data",
+        "status": "changed"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "voice_ui",
+        "to": "voice_api",
+        "label": "generate / re-take / upload / approve"
+      },
+      {
+        "from": "voice_api",
+        "to": "voice_lib",
+        "label": "per sentence"
+      },
+      {
+        "from": "voice_lib",
+        "to": "engine",
+        "label": "POST /tts {text, language, reference} -> WAV (loopback only)"
+      },
+      {
+        "from": "voice_lib",
+        "to": "files",
+        "label": "takes + section WAV (ffmpeg concat, loudness -16 LUFS)"
+      },
+      {
+        "from": "voice_lib",
+        "to": "db",
+        "label": "voiceover step JSON, media rows (audio)"
+      },
+      {
+        "from": "engine_panel",
+        "to": "voice_api",
+        "label": "install / start / stop"
+      },
+      {
+        "from": "export_ui",
+        "to": "export_api",
+        "label": "export"
+      },
+      {
+        "from": "export_api",
+        "to": "export_lib",
+        "label": "build package"
+      },
+      {
+        "from": "export_lib",
+        "to": "files",
+        "label": "named media copies, WAVs, SRT, FCPXML, report"
+      },
+      {
+        "from": "files",
+        "to": "DaVinci Resolve",
+        "label": "Joel: File > Import > Timeline (FCPXML)"
+      }
+    ]
+  },
+  "data_changes": [
+    {
+      "what": "media.kind gains 'audio'; new roles 'voice-ref', 'voice-take', 'voice-upload', 'voice-section'. No new column (kind and role are text).",
+      "reversible": true
+    },
+    {
+      "what": "New steps in step_versions: 'voiceover' (sections -> sentences with take ids and lengths, upload id, section audio id and length, captions) and 'export' (list of exports: time, folder, report). Stepper gets a Phase 4 group.",
+      "reversible": true
+    },
+    {
+      "what": "Settings gain voice: { referenceId, exaggeration, cfgWeight }.",
+      "reversible": true
+    }
+  ],
+  "externals": [
+    {
+      "name": "Chatterbox Multilingual (Resemble AI, MIT licence), local",
+      "use": "Text to speech in Joel's cloned voice, English and Spanish. Runs in the studio's voice engine on the M3 GPU (MPS) or, if that fails, the Apple-native chatterbox-mlx port. Model weights (about 2 to 3 GB) download once from Hugging Face on first start. Outputs carry Resemble's inaudible Perth watermark.",
+      "how_tests_reach_it": "AI_PROVIDER=mock: a silent WAV whose length follows the word count. The real engine is tried in the T1 trial and by hand."
+    },
+    {
+      "name": "ffmpeg (installed, /opt/homebrew/bin)",
+      "use": "Join sentence takes into a section file, normalise loudness, convert uploads to 48 kHz WAV, read lengths.",
+      "how_tests_reach_it": "Real ffmpeg on silent WAVs."
+    },
+    {
+      "name": "DaVinci Resolve 21.2 (installed)",
+      "use": "Imports the FCPXML timeline and media folder.",
+      "how_tests_reach_it": "Structure checked in a unit test; one manual import by Joel (A3)."
+    }
+  ],
+  "guardrails": [
+    "Gates: no voiceover action until the assets are approved; no voiceover approval while a section has no audio; no export until the voiceover is approved.",
+    "The voice engine listens on 127.0.0.1 only; it is installed, started and stopped with fixed commands from the studio (same rules as the ComfyUI launcher: loopback-only POST, minimal environment, only its own pid is stopped).",
+    "Uploads: audio only (wav, mp3, m4a, aac, flac), type checked by extension and declared type, 500 MB limit, 5 to 60 s for the voice reference.",
+    "The export only writes inside the project folder; file names come from shot codes and section numbers, never from user text.",
+    "16 GB Mac: the voice panel warns when ComfyUI is running and offers to stop a ComfyUI the studio started (both together do not fit in memory)."
+  ],
+  "risks": [
+    {
+      "risk": "Chatterbox Multilingual may not run on the M3 GPU without patches (community reports), or may be slow.",
+      "mitigation": "T1 is a trial before anything is built on it: install, clone a voice, speak an English and a Spanish sentence, measure time and memory. If MPS fails, use chatterbox-mlx behind the same engine API. Joel sees the result before T3 starts."
+    },
+    {
+      "risk": "Resolve may read some FCPXML details differently (still images, frame rate, alpha clips).",
+      "mitigation": "FCPXML 1.10 with simple asset-clips only; A3 is a manual import of the first package; the unit test pins the structure."
+    },
+    {
+      "risk": "Shot re-fit changes the lengths that animated templates were rendered at.",
+      "mitigation": "The export report lists template clips that are now shorter than their slot (R13); Joel can render them again in Phase 3."
+    },
+    {
+      "risk": "Captions for uploaded recordings have no sentence timings.",
+      "mitigation": "In this slice they are spread over the recording by word count; Whisper word timing is a follow-up (open question Q2)."
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "(no new npm packages)",
+      "kind": "runtime",
+      "why": "WAV, SRT and FCPXML are written with small hand-written code; audio work uses the installed ffmpeg."
+    },
+    {
+      "name": "Python 3.11 venv (via installed uv): chatterbox-tts or chatterbox-mlx",
+      "kind": "runtime (separate process)",
+      "why": "The cloned voice named in the spec. Installed by the studio's Install button into ~/Library/Application Support/content-studio/voice-engine."
+    }
+  ],
+  "env_vars": [
+    {
+      "name": "VOICE_ENGINE_URL",
+      "purpose": "Where the voice engine listens",
+      "example": "http://127.0.0.1:8189",
+      "where": "optional in .env.local (this default is used when unset)"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Trial: Chatterbox Multilingual on the M3 (MPS, else MLX): clone a voice, one English and one Spanish sentence, time and memory. Report to Joel before T3.",
+      "delivers": [],
+      "group": 1,
+      "done": false
+    },
+    {
+      "id": "T2",
+      "title": "Data and gates: media kind audio, voiceover and export steps, Phase 4 group in the stepper",
+      "delivers": [
+        "R1",
+        "R8"
+      ],
+      "group": 2,
+      "done": false
+    },
+    {
+      "id": "T3",
+      "title": "Voice engine: voice-engine/server.py, launcher (install, start, stop), panel, Settings voice reference",
+      "delivers": [
+        "R2",
+        "R14"
+      ],
+      "group": 2,
+      "done": false
+    },
+    {
+      "id": "T4",
+      "title": "Voiceover: sentence split, takes, re-take, upload, section mix (ffmpeg), playback board, approve, shot re-fit",
+      "delivers": [
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R9"
+      ],
+      "group": 3,
+      "done": false
+    },
+    {
+      "id": "T5",
+      "title": "Captions: SRT from sentence takes (word-count spread for uploads)",
+      "delivers": [
+        "R12"
+      ],
+      "group": 3,
+      "done": false
+    },
+    {
+      "id": "T6",
+      "title": "Export: named media, WAVs, SRT, FCPXML 1.10, report, open folder in Finder",
+      "delivers": [
+        "R10",
+        "R11",
+        "R13"
+      ],
+      "group": 4,
+      "done": false
+    },
+    {
+      "id": "T7",
+      "title": "README and spec (Phase 2 and 3 marked done; Phase 4 split into 4a and 4b)",
+      "delivers": [],
+      "group": 4,
+      "done": false
+    }
+  ],
+  "test_plan": {
+    "budget": "about 20: 4 unit, 13 integration, 1 real ffmpeg mix, 1 browser journey, 1 manual Resolve import",
+    "where": "Unit tests for sentence split, shot re-fit, caption lines and FCPXML structure. Integration tests call the real routes against a temp SQLite database and project folder, with the mock voice (silent WAVs) and real ffmpeg. One Playwright journey with mocks: generate the voiceover, re-take a sentence, approve, export, check the package files. The first real package is imported into Resolve by Joel (A3)."
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "title": "Record a voice reference: 15 to 30 seconds of you reading naturally, in a quiet room (WAV or M4A from the Mac's Voice Memos is fine)",
+      "why": "Chatterbox clones your voice from it. One recording works for English and Spanish; a Spanish one may sound more natural for Spanish videos.",
+      "blocks": "real voiceover only (tests use a mock)"
+    },
+    {
+      "id": "A2",
+      "title": "Allow the one-time downloads: the Python packages (about 2 GB, mostly PyTorch) and the Chatterbox model (about 2 to 3 GB) from Hugging Face",
+      "why": "Needed for T1 and the Install button.",
+      "blocks": "T1"
+    },
+    {
+      "id": "A3",
+      "title": "Import the first exported package in DaVinci Resolve (File > Import > Timeline) and tell me what looks wrong",
+      "why": "Only a real import proves the timeline.",
+      "blocks": "sign-off of R11"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q1",
+      "question": "Timeline format: 1920x1080 at 30 fps (my default) or 25 fps?",
+      "default": "1920x1080, 30 fps"
+    },
+    {
+      "id": "Q2",
+      "question": "Captions for uploaded recordings: spread by word count now and add Whisper later (my suggestion), or add Whisper in this slice?",
+      "default": "Whisper later"
+    },
+    {
+      "id": "Q3",
+      "question": "Pause between sentences in the voiceover: 0.3 s (my default), editable later?",
+      "default": "0.3 s"
+    }
+  ],
+  "approval": {
+    "status": "pending",
+    "by": null,
+    "at": null,
+    "notes": ""
+  },
+  "changes_after_approval": [],
+  "implementation": [],
+  "review": [],
+  "timeline": [
+    {
+      "agent": "lead",
+      "step": "Design brief",
+      "start": "2026-12-23T07:00:00Z",
+      "end": "2026-12-23T07:20:00Z"
+    }
+  ],
+  "design_revisions": [],
+  "review_security_checks": []
+}
