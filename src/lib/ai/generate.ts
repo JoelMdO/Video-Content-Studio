@@ -197,7 +197,7 @@ export async function generateStoryboard(
   return { data: { sections }, prompt: system, model: label(choice) };
 }
 
-const BriefGen = zod.object({ brief: zod.string(), sketchPrompt: zod.string().default("") });
+const BriefGen = zod.object({ brief: zod.string(), sketchPrompt: zod.string() }); // required, so models do not skip it
 
 export type BriefResult = { brief: string; sketchPrompt: string };
 
@@ -226,5 +226,5 @@ function label(c: ModelChoice) {
 // CHANGE LOG
 // Changed by : Claude
 // Date       : 2026-12-23
-// Reason     : generateBrief also drafts the shot's sketch prompt (short, English, one subject, no colour or text).
+// Reason     : (Review F42: sketchPrompt required in the schema; brief language vs English prompt made explicit.) generateBrief also drafts the shot's sketch prompt (short, English, one subject, no colour or text).
 // Impact     : Returns { brief, sketchPrompt } instead of a string; callers in src/lib/assets/index.ts updated.

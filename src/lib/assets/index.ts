@@ -53,6 +53,14 @@ export async function makeSketch(projectId: string, code: string, signal?: Abort
   updateShots(projectId, { [code]: (s) => ({ ...s, sketchId: mediaId }) });
 }
 
+/** Drafts only the sketch prompt of a shot that already has a brief (Generate all on older shots): the brief is kept. */
+export async function writeSketchPrompt(projectId: string, code: string) {
+  const shot = findShot(projectId, code);
+  if (shot.assetType === "animated-template") throw new Error(`Shot ${code} is an animated template: it has no sketch prompt.`);
+  const { data, model } = await draftBrief(projectId, code);
+  updateShots(projectId, { [code]: (s) => ({ ...s, sketchPrompt: data.sketchPrompt }) }, "ai", { model });
+}
+
 /**
  * Drafts the brief and the sketch prompt of one shot (brief only for animated templates). No image is drawn:
  * Joel reviews the prompt, then draws the sketch with makeSketch. A model failure keeps the earlier brief and prompt.
@@ -129,3 +137,4 @@ export function assetsView(projectId: string) {
 //              Joel: generate drafts the brief and an editable sketch prompt only; "Draw sketch" (makeSketch) draws from that prompt.
 // Impact     : makeSketch and drawSketch take an optional AbortSignal. generateSlot no longer draws (no ComfyUI needed) and saves
 //              brief + sketchPrompt together. EditsSchema accepts sketchPrompt (max 1000).
+//              Review F36: writeSketchPrompt drafts only the prompt, keeping an existing (maybe edited) brief.

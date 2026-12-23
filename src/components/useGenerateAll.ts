@@ -25,6 +25,11 @@ export function shotsToGenerate(shots: AssetShot[]): string[] {
     .map((s) => s.code);
 }
 
+/** The action Generate all uses for a shot: one that already has a brief only gets its sketch prompt, so the brief is kept. */
+export function generateActionFor(shot: Pick<AssetShot, "brief" | "assetType"> | undefined): "prompt" | "generate" {
+  return shot?.brief.trim() && shot.assetType !== "animated-template" ? "prompt" : "generate";
+}
+
 type RunHooks = {
   generate: (code: string) => Promise<unknown>;
   shouldStop: () => boolean;
@@ -108,4 +113,5 @@ export function useGenerateAll(generate: (code: string, signal: AbortSignal) => 
 //              Stop now aborts the shot in progress (its ComfyUI job is cancelled server-side) and is not counted as a failure.
 //              Review F20: unmounting (leaving the step) stops the run the same way.
 //              Joel: a shot needs generating when it has no brief or (not a template) no sketch prompt; drawing is separate.
+//              Review F36: generateActionFor picks "prompt" for a shot that already has a brief.
 // Impact     : Client hook and loop (runGenerateAll); calls the "generate" action of POST /api/projects/[id]/assets with an AbortSignal.

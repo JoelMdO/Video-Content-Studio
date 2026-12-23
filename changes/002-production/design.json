@@ -1270,6 +1270,96 @@
       "file": "src/lib/assets/comfyLauncher.ts",
       "status": "fixed",
       "fix": "Log truncated at start when over 10 MB. Path exposure covered by F14 (bind to 127.0.0.1), still offered separately."
+    },
+    {
+      "id": "F35",
+      "severity": "blocker",
+      "requirement": "R22",
+      "title": "Old projects crashed the board: raw assets JSON had no sketchPrompt",
+      "file": "src/lib/projects.ts",
+      "status": "fixed",
+      "fix": "getSteps runs the assets step through its schema so defaults are filled. Test: an old-shape row loads with sketchPrompt \"\" (view and steps). Checked on Joel's real project: 46 shots load."
+    },
+    {
+      "id": "F36",
+      "severity": "major",
+      "requirement": "R19",
+      "title": "Generate all re-drafted old shots and overwrote their brief",
+      "file": "src/lib/assets/index.ts; src/components/useGenerateAll.ts",
+      "status": "fixed",
+      "fix": "New 'prompt' action (writeSketchPrompt) drafts only the sketch prompt; generateActionFor picks it for shots with a brief. Tests: unit + integration (edited brief kept)."
+    },
+    {
+      "id": "F37",
+      "severity": "major",
+      "requirement": "R22",
+      "title": "In Safari the first Draw click after an edit was lost",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "fixed",
+      "fix": "Pointer-down flag on Draw instead of relatedTarget. Not covered by Playwright (Chromium only)."
+    },
+    {
+      "id": "F38",
+      "severity": "minor",
+      "requirement": "R22",
+      "title": "An edit could stay unsaved when Draw was pressed but not clicked",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "fixed",
+      "fix": "Draw's onBlur saves a pending edit when the press did not become a click."
+    },
+    {
+      "id": "F39",
+      "severity": "minor",
+      "requirement": "R23",
+      "title": "Viewer pulled focus every 5 s; no focus return, Tab trap or scroll lock",
+      "file": "src/components/ImageViewer.tsx",
+      "status": "fixed",
+      "fix": "onClose kept in a ref (and stable in the board); focus Close once, trap Tab, lock body scroll, return focus to the opener; the dark area beside the image closes it."
+    },
+    {
+      "id": "F40",
+      "severity": "minor",
+      "requirement": "R18",
+      "title": "R18 test misnamed; nothing ties comfyReady to the Draw button",
+      "file": "tests/comfy.int.test.ts",
+      "status": "fixed",
+      "fix": "Renamed. The Draw button gate itself is not testable in e2e (mock images are always ready); comfyView().ready is tested."
+    },
+    {
+      "id": "F41",
+      "severity": "minor",
+      "requirement": "R22",
+      "title": "Test names claimed more than they checked",
+      "file": "tests/assets.int.test.ts; e2e/assets.spec.ts",
+      "status": "fixed",
+      "fix": "R22 name trimmed; e2e clicks Fit/100/200/400% and closes from the backdrop."
+    },
+    {
+      "id": "F42",
+      "severity": "minor",
+      "requirement": "R4",
+      "title": "Sketch prompt language vs project language; sketchPrompt optional in the model schema",
+      "file": "src/lib/ai/prompts.ts; src/lib/ai/generate.ts",
+      "status": "fixed",
+      "fix": "Rules say brief in the project language, sketchPrompt in English only; sketchPrompt required in BriefGen (empty still falls back to the shot's visual)."
+    },
+    {
+      "id": "F43",
+      "severity": "note",
+      "requirement": "R4",
+      "title": "Per-shot Generate replaces an edited sketch prompt without asking",
+      "file": "src/lib/assets/index.ts",
+      "status": "open",
+      "fix": "For Joel to decide: confirm before replacing, or keep as is (the brief already behaved this way)."
+    },
+    {
+      "id": "F44",
+      "severity": "note",
+      "requirement": "R19",
+      "title": "A blur save during Generate all cleared the busy marker",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "fixed",
+      "fix": "Brief and sketch prompt boxes are locked while Generate all runs."
     }
   ],
   "timeline": [
@@ -1356,6 +1446,18 @@
       "step": "Sketch prompts + image viewer (builder unavailable in this session)",
       "start": "2026-12-23T06:00:00Z",
       "end": "2026-12-23T06:25:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "Review of sketch prompts + viewer (c5cfb16)",
+      "start": "2026-12-23T06:26:00Z",
+      "end": "2026-12-23T06:29:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Fix F35-F42, F44",
+      "start": "2026-12-23T06:29:00Z",
+      "end": "2026-12-23T06:45:00Z"
     }
   ],
   "design_revisions": [

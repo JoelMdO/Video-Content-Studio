@@ -52,7 +52,7 @@ Be concrete and filmable. Stay faithful to the script; do not invent facts. No h
  * so a custom brief prompt in Settings still yields a prompt the image model can use.
  */
 export const SKETCH_PROMPT_RULES = `Also write sketchPrompt: the prompt an image model (SDXL) uses to draw a rough storyboard sketch of this shot.
-Always in English, at most 40 words, comma-separated phrases in this order: the one main subject, what it does, the framing (close-up, medium shot, wide shot), then at most two background elements.
+Write the brief in the language asked above, but write sketchPrompt in English only (the image model reads English). At most 40 words, comma-separated phrases in this order: the one main subject, what it does, the framing (close-up, medium shot, wide shot), then at most two background elements.
 One main subject only. No colours, no lighting or mood words, no text, letters, signs or logos, no style words (the system adds the sketch style).`;
 
 export const LANGUAGE_NAMES: Record<string, string> = { en: "English", es: "Spanish" };

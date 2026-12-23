@@ -55,6 +55,13 @@ function latestRow(projectId: string, step: StepKey) {
     .orderBy(desc(schema.stepVersions.version)).limit(1).get();
 }
 
+/** Assets saved before a field existed get its default (e.g. sketchPrompt ""), so the board never sees a missing field. */
+function withDefaults(step: StepKey, data: unknown) {
+  if (step !== "assets") return data;
+  const parsed = STEP_SCHEMAS.assets.safeParse(data);
+  return parsed.success ? parsed.data : data;
+}
+
 export function getSteps(projectId: string): Partial<Record<StepKey, StepState>> {
   const out: Partial<Record<StepKey, StepState>> = {};
   for (const s of ALL_STEPS) {
@@ -64,7 +71,7 @@ export function getSteps(projectId: string): Partial<Record<StepKey, StepState>>
       step: s.key,
       version: row.version,
       status: row.status as StepState["status"],
-      data: JSON.parse(row.data),
+      data: withDefaults(s.key, JSON.parse(row.data)),
       source: row.source,
       model: row.model,
       createdAt: row.createdAt,
@@ -205,3 +212,9 @@ export async function runStep(projectId: string, step: PipelineAiStep) {
   saveStep(projectId, step, result.data, "ai", { model: result.model, prompt: result.prompt });
   return getSteps(projectId)[step];
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Review F35: an assets row saved before sketchPrompt existed crashed the board (raw JSON reached the client).
+// Impact     : getSteps runs the assets step through its schema (defaults filled); other steps unchanged; unparsable data is returned as before.

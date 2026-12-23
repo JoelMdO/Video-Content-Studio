@@ -21,20 +21,40 @@ export function ImageViewer({ src, alt, onClose }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
 
+  // on open: focus Close, lock page scroll; Esc closes, Tab stays inside; on close: focus goes back to the opener
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
+    const opener = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     closeRef.current?.focus();
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+      if (e.key !== "Tab" || !dialog.current) return;
+      const items = [...dialog.current.querySelectorAll<HTMLElement>("button, a[href]")];
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      opener?.focus();
+    };
+  }, []);
 
   const style = zoom === "fit" || !size
     ? { maxWidth: "100%", maxHeight: "100%", objectFit: "contain" as const }
     : { width: size.w * zoom, height: size.h * zoom, maxWidth: "none", maxHeight: "none", imageRendering: zoom >= 2 ? ("pixelated" as const) : undefined };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/85" role="dialog" aria-modal="true" aria-label={alt} data-testid="image-viewer" onClick={onClose}>
+    <div ref={dialog} className="fixed inset-0 z-50 flex flex-col bg-black/85" role="dialog" aria-modal="true" aria-label={alt} data-testid="image-viewer" onClick={onClose}>
       <div className="flex items-center gap-2 p-3 text-sm text-white" onClick={(e) => e.stopPropagation()}>
         <span className="mr-auto truncate">{alt}{size ? ` · ${size.w}×${size.h}` : ""}</span>
         {ZOOMS.map((z) => (
@@ -51,7 +71,10 @@ export function ImageViewer({ src, alt, onClose }: Props) {
       <div
         ref={box}
         className={`flex flex-1 overflow-auto p-3 ${zoom === "fit" ? "items-center justify-center" : "cursor-grab"}`}
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget && !drag.current?.moved) onClose(); // the dark area around the image
+        }}
         onPointerDown={(e) => {
           if (zoom === "fit" || !box.current) return;
           drag.current = { x: e.clientX, y: e.clientY, left: box.current.scrollLeft, top: box.current.scrollTop, moved: false };
@@ -81,4 +104,5 @@ export function ImageViewer({ src, alt, onClose }: Props) {
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Joel wants to open a sketch large and zoom in to check it.
+//              Review F39: focus Close once on open, trap Tab, lock page scroll, return focus to the opener on close.
 // Impact     : New presentational component used by AssetsBoard; no server change.

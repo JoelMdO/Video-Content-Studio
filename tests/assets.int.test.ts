@@ -4,6 +4,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { GET as getSettings } from "@/app/api/settings/route";
+import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
 import { updateShots } from "@/lib/assets/store";
@@ -327,7 +328,7 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect((await shotOf(id, "S01-01")).finalId).toBeUndefined();
   });
 
-  it("R22: Joel's sketch prompt edit is kept and is what ComfyUI draws; a too-long prompt is refused", async () => {
+  it("R22: Joel's sketch prompt edit is kept and a too-long prompt is refused", async () => {
     await setSettings(allMock);
     const id = await projectWithAssets();
     await assets(id, { action: "generate", code: "S01-01" });
@@ -337,6 +338,29 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect(shot.sketchPrompt).toBe("pilot's hand holding a ticket, close-up");
     expect(shot.brief).toContain("Mock brief"); // the brief is untouched
     expect((await assets(id, { action: "save", edits: [{ code: "S01-01", sketchPrompt: "x".repeat(1001) }] })).status).toBe(400);
+  });
+
+  it("R19: the prompt action drafts only the sketch prompt and keeps Joel's edited brief", async () => {
+    await setSettings(allMock);
+    const id = await projectWithAssets();
+    await assets(id, { action: "save", edits: [{ code: "S01-01", brief: "Joel's own brief" }] });
+    expect((await assets(id, { action: "prompt", code: "S01-01" })).status).toBe(200);
+    const shot = await shotOf(id, "S01-01");
+    expect(shot.brief).toBe("Joel's own brief");
+    expect(shot.sketchPrompt).toContain("mock subject of shot S01-01");
+  });
+
+  it("R22: assets saved before sketch prompts existed still load, with an empty prompt", async () => {
+    const id = await projectWithAssets();
+    const row = db.select().from(schema.stepVersions).all().filter((r) => r.projectId === id && r.step === "assets").sort((a, b) => b.version - a.version)[0];
+    const old = JSON.parse(row.data);
+    for (const s of old.shots) delete s.sketchPrompt;
+    db.update(schema.stepVersions).set({ data: JSON.stringify(old) }).where(eq(schema.stepVersions.id, row.id)).run();
+    const steps = await projectSteps(id);
+    expect(steps.assets.data.shots[0].sketchPrompt).toBe("");
+    const view = await assets(id, { action: "scan" });
+    expect(view.status).toBe(200);
+    expect(view.json.steps.assets.data.shots.every((s: { sketchPrompt: unknown }) => s.sketchPrompt === "")).toBe(true);
   });
 
   it("R10: refuses to approve while shots have no final file and names them, then approves", async () => {

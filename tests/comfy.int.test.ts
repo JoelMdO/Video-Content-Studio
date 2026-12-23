@@ -249,7 +249,7 @@ describe("R16 and R18: what the board shows", () => {
     expect(comfyView({ ...base, installFound: false }).view).toBe("no-install");
     expect(comfyView({ ...base, local: false }).view).toBe("remote");
   });
-  it("R18: Generate all stays disabled until ComfyUI runs with the model, unless images are mocked", () => {
+  it("R18: Draw sketch stays disabled until ComfyUI runs with the model, unless images are mocked", () => {
     expect(comfyView(null).ready).toBe(false);
     expect(comfyView(base).ready).toBe(false);
     expect(comfyView({ ...base, starting: true }).ready).toBe(false);

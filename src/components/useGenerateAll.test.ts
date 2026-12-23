@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssetShot } from "@/lib/pipeline";
-import { MAX_FAILS_IN_A_ROW, runGenerateAll, shotsToGenerate } from "./useGenerateAll";
+import { MAX_FAILS_IN_A_ROW, generateActionFor, runGenerateAll, shotsToGenerate } from "./useGenerateAll";
 
 const shot = (code: string, extra: Partial<AssetShot> = {}): AssetShot => ({
   code, sectionIndex: 0, shotIndex: 0, sectionTitle: "", visual: "v", onScreenText: "", durationSec: 3,
@@ -54,5 +54,12 @@ describe("Generate all", () => {
     });
     expect(tried).toEqual(["A", "B"]);
     expect(result).toMatchObject({ done: 1, failed: [], stoppedEarly: false });
+  });
+
+  it("R19: a shot that already has a brief only gets its sketch prompt, so Joel's brief is kept", () => {
+    expect(generateActionFor(shot("A", { brief: "my edited brief", sketchId: "m1" }))).toBe("prompt");
+    expect(generateActionFor(shot("B"))).toBe("generate");
+    expect(generateActionFor(shot("C", { brief: "b", assetType: "animated-template" }))).toBe("generate");
+    expect(generateActionFor(undefined)).toBe("generate");
   });
 });

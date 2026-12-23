@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getProject, setStepStatus } from "@/lib/projects";
 import { TemplateSchema } from "@/lib/pipeline";
-import { EditsSchema, assetsView, editShots, generateSlot, makeSketch, renderTemplate, scanDrop, startAssets, writeBrief } from "@/lib/assets";
+import { EditsSchema, assetsView, editShots, generateSlot, makeSketch, renderTemplate, scanDrop, startAssets, writeBrief, writeSketchPrompt } from "@/lib/assets";
 import { errorResponse } from "../../../_util";
 
 const Code = z.string().regex(/^S\d{2}-\d{2}$/);
@@ -9,6 +9,7 @@ const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start") }),
   z.object({ action: z.literal("brief"), code: Code }),
   z.object({ action: z.literal("sketch"), code: Code }),
+  z.object({ action: z.literal("prompt"), code: Code }),
   z.object({ action: z.literal("generate"), code: Code }),
   z.object({ action: z.literal("render"), code: Code, template: TemplateSchema }),
   z.object({ action: z.literal("scan") }),
@@ -24,6 +25,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
     const body = Action.parse(await req.json());
     if (body.action === "start") startAssets(id);
     else if (body.action === "brief") await writeBrief(id, body.code);
+    else if (body.action === "prompt") await writeSketchPrompt(id, body.code);
     else if (body.action === "sketch") await makeSketch(id, body.code, req.signal);
     else if (body.action === "render") await renderTemplate(id, body.code, body.template);
     else if (body.action === "scan") scanDrop(id);
@@ -41,4 +43,5 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Pass the request's abort signal to sketch so a dropped request cancels its ComfyUI job (generate no longer draws).
-// Impact     : No change to the actions or their responses.
+//              Review F36: new "prompt" action (sketch prompt only, the brief is kept).
+// Impact     : Existing actions and responses unchanged.

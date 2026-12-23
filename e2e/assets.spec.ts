@@ -46,9 +46,14 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   await slot.getByRole("button", { name: "Open S01-01 sketch large" }).click();
   const viewer = page.getByTestId("image-viewer");
   await expect(viewer.getByRole("img", { name: "S01-01 sketch" })).toBeVisible();
-  await viewer.getByRole("button", { name: "200%" }).click();
-  await expect(viewer.getByRole("button", { name: "200%" })).toHaveAttribute("aria-pressed", "true");
+  for (const zoom of ["100%", "200%", "400%", "Fit"]) {
+    await viewer.getByRole("button", { name: zoom }).click();
+    await expect(viewer.getByRole("button", { name: zoom })).toHaveAttribute("aria-pressed", "true");
+  }
   await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await slot.getByRole("button", { name: "Open S01-01 sketch large" }).click();
+  await viewer.click({ position: { x: 5, y: 200 } }); // the dark area beside the image closes it too
   await expect(viewer).toBeHidden();
   await expect(slot).toContainText("Sketch only");
   await expect(count).toHaveText(String(total));

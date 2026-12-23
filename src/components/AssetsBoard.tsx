@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { TEMPLATES, TEMPLATE_NAMES, defaultFields, type TemplateName } from "@/remotion/templates";
 import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
-import { shotsToGenerate, useGenerateAll } from "./useGenerateAll";
+import { generateActionFor, shotsToGenerate, useGenerateAll } from "./useGenerateAll";
 import { GenerateAllBar } from "./GenerateAllBar";
 import { ComfyPanel } from "./ComfyPanel";
 import { ImageViewer } from "./ImageViewer";
@@ -24,6 +24,10 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const [prompts, setPrompts] = useState<Record<string, string>>({}); // unsaved sketch prompt edits
   const [viewing, setViewing] = useState<{ src: string; alt: string } | null>(null);
   const drawAbort = useRef<AbortController | null>(null);
+  const drawPending = useRef(""); // shot whose Draw button was pressed: its prompt box must not save on blur
+  const shotsRef = useRef(data?.shots);
+  useEffect(() => { shotsRef.current = data?.shots; });
+  const closeViewer = useCallback(() => setViewing(null), []);
   const [templates, setTemplates] = useState<Record<string, { name: string; fields: Record<string, string> }>>({});
   const [elapsed, setElapsed] = useState(0);
   const [comfyReady, setComfyReady] = useState(false);
@@ -92,14 +96,17 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
       await post({ action: "scan" }).catch(() => {});
     } finally {
       drawAbort.current = null;
+      drawPending.current = "";
       setBusy("");
     }
   }
   useEffect(() => () => drawAbort.current?.abort(), []); // leaving the step cancels a sketch in progress
 
   const generateOne = useCallback(async (code: string, signal: AbortSignal) => {
+    // a shot that already has a brief only gets its sketch prompt: Joel's brief is kept
+    const action = generateActionFor(shotsRef.current?.find((x) => x.code === code));
     try {
-      const d = await api<View>(`/api/projects/${projectId}/assets`, { method: "POST", json: { action: "generate", code }, signal });
+      const d = await api<View>(`/api/projects/${projectId}/assets`, { method: "POST", json: { action, code }, signal });
       apply(d);
     } catch (e) {
       await post({ action: "scan" }).catch(() => {}); // show the real state after a failed shot
@@ -245,7 +252,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                   <div>
                     <label className="label">Brief</label>
                     <textarea
-                      className="field h-24 text-xs" aria-label={`Brief ${shot.code}`} value={text}
+                      className="field h-24 text-xs" aria-label={`Brief ${shot.code}`} value={text} disabled={all.state.running}
                       onChange={(e) => setBriefs({ ...briefs, [shot.code]: e.target.value })}
                       onBlur={() => {
                         if (briefs[shot.code] === undefined || briefs[shot.code] === shot.brief) return;
@@ -262,11 +269,13 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                         placeholder="Generate drafts this. Main subject first, then action, framing and background. English, no colours or text."
                         value={prompts[shot.code] ?? shot.sketchPrompt}
                         onChange={(e) => setPrompts({ ...prompts, [shot.code]: e.target.value })}
-                        onBlur={(e) => {
+                        disabled={all.state.running}
+                        onBlur={() => {
                           const edited = prompts[shot.code];
                           if (edited === undefined || busy.startsWith(`sketch:${shot.code}`)) return;
-                          // going to Draw sketch: it saves this edit itself (a save here would disable the button mid-click)
-                          if ((e.relatedTarget as HTMLElement | null)?.dataset.draw === shot.code) return;
+                          // Draw sketch was pressed: it saves this edit itself (a save here would disable the button mid-click).
+                          // A pointer-down flag, not relatedTarget: Safari and Firefox on macOS do not focus buttons on click.
+                          if (drawPending.current === shot.code) return;
                           if (edited === shot.sketchPrompt) { setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code))); return; }
                           run(`save:${shot.code}`, { action: "save", edits: [{ code: shot.code, sketchPrompt: edited }] })
                             .then(() => setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code))));
@@ -280,7 +289,18 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                           </>
                         ) : (
                           <button
-                            className="btn-primary" data-draw={shot.code} onClick={() => drawSketch(shot.code)}
+                            className="btn-primary" onClick={() => drawSketch(shot.code)}
+                            onPointerDown={() => { drawPending.current = shot.code; }}
+                            onBlur={() => {
+                              // pressed but not clicked (pointer dragged off): save the edit so it is not lost
+                              if (drawPending.current !== shot.code || busy) return;
+                              drawPending.current = "";
+                              const edited = prompts[shot.code];
+                              if (edited !== undefined && edited !== shot.sketchPrompt) {
+                                run(`save:${shot.code}`, { action: "save", edits: [{ code: shot.code, sketchPrompt: edited }] })
+                                  .then(() => setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code))));
+                              }
+                            }}
                             disabled={!!busy || !comfyReady || !(prompts[shot.code] ?? shot.sketchPrompt).trim()}
                             title={!comfyReady ? "Start ComfyUI above first" : undefined}
                           >
@@ -334,7 +354,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
           </div>
         </section>
       ))}
-      {viewing && <ImageViewer src={viewing.src} alt={viewing.alt} onClose={() => setViewing(null)} />}
+      {viewing && <ImageViewer src={viewing.src} alt={viewing.alt} onClose={closeViewer} />}
     </div>
   );
 }
@@ -345,5 +365,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 // Reason     : Added "Generate all" (GenerateAllBar + useGenerateAll) above the shot grid, and the ComfyUI panel (start/stop) above it.
 //              Joel: each shot has an editable Sketch prompt (AI draft from Generate) and a Draw sketch button (Cancel while drawing);
 //              clicking an image opens it large with zoom (ImageViewer).
+//              Review F36-F38, F44: Generate all only drafts the prompt of a shot that has a brief; a pointer-down flag keeps the
+//              Draw click from being lost in Safari, and an unclicked Draw saves the edit; text boxes are locked during Generate all.
 // Impact     : Generate and Generate all draft brief + sketch prompt only (no ComfyUI needed). Draw sketch saves an unsaved prompt
 //              edit, then calls the "sketch" action; it is disabled until ComfyUI runs with the model (always ready when images are mocked).
