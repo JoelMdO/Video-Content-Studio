@@ -94,19 +94,37 @@
       "id": "R15",
       "text": "If Joel stops a shot's sketch or the sketch runs longer than 15 minutes, then the system shall cancel that job in ComfyUI and keep the shot's earlier brief and sketch.",
       "risk": "medium",
-      "tests": "1 integration + 1 unit"
+      "tests": "2 integration + 1 unit"
     },
     {
       "id": "R16",
-      "text": "While ComfyUI is not running on this Mac, the assets board shall offer a button that starts it with its own Python, and Generate all shall wait until ComfyUI runs with the model.",
+      "text": "While ComfyUI is not running on this Mac, the assets board shall offer a button that starts ComfyUI with its own Python.",
       "risk": "high",
-      "tests": "2 integration"
+      "tests": "1 integration + 1 unit"
     },
     {
       "id": "R17",
       "text": "When Joel stops ComfyUI from the studio, the system shall stop only a ComfyUI process that the studio started.",
       "risk": "high",
-      "tests": "1 integration"
+      "tests": "3 integration"
+    },
+    {
+      "id": "R18",
+      "text": "While ComfyUI is not running with the sketch model and images are not mocked, the system shall keep Generate all disabled.",
+      "risk": "medium",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R19",
+      "text": "When Joel starts Generate all, the system shall generate every shot that still needs a brief or sketch, one shot at a time.",
+      "risk": "medium",
+      "tests": "2 unit + 1 e2e"
+    },
+    {
+      "id": "R20",
+      "text": "If 2 shots in a row fail during Generate all, then the system shall stop the run and name the failed shots.",
+      "risk": "medium",
+      "tests": "1 unit"
     }
   ],
   "architecture": {
@@ -458,7 +476,8 @@
       "title": "ComfyUI launcher (lib, route, panel) and README",
       "delivers": [
         "R16",
-        "R17"
+        "R17",
+        "R18"
       ],
       "group": 3,
       "done": true
@@ -525,6 +544,13 @@
       "why": "Joel: the user shall not run scripts to start ComfyUI",
       "approved_by": "Joel",
       "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Requirement wording: R16 split into R16 (Start button) and R18 (Generate all waits for ComfyUI); R19 and R20 written for Generate all (it had no requirement sentence)",
+      "why": "Review F21 and F30: one 'shall' per requirement, each tested",
+      "approved_by": null,
+      "approved_at": null,
+      "status": "pending Joel's sign-off"
     }
   ],
   "implementation": [
@@ -867,6 +893,11 @@
       "path": "tests/comfy.int.test.ts",
       "component": "comfy_launcher",
       "what": "R14-R17 tests with a fake ComfyUI server and a fake install folder"
+    },
+    {
+      "path": "src/lib/assets/comfyView.ts",
+      "component": "comfy_launcher",
+      "what": "ComfyStatus type and the pure comfyView() used by the panel (R16, R18)"
     }
   ],
   "review": [
@@ -1056,6 +1087,141 @@
       "status": "fixed",
       "fix": "Field renamed finalLinkedAt (assets JSON); an upload sets it to the upload time, a drop link to the file's modified time; only a drop file modified after it replaces the final. Test: R7 old duplicate left in drop/ does not replace an upload over 4 scans, a newer file does. Gap 1: currentVisual() picks the newer of final and render; the board shows 'Final file' or 'Rendered clip' (test: R7 newer of final and render).",
       "rechecked": "fixed (reviewer final re-check)"
+    },
+    {
+      "id": "F20",
+      "severity": "major",
+      "requirement": "R15",
+      "title": "Generate all keeps running after leaving the Assets step, with no Stop",
+      "file": "src/components/useGenerateAll.ts",
+      "status": "fixed",
+      "fix": "Unmount effect sets stop and aborts the shot in progress (same path as Stop, which is unit tested). No React test library in the project, so the unmount itself has no test."
+    },
+    {
+      "id": "F21",
+      "severity": "major",
+      "requirement": "R16",
+      "title": "R16 had two 'shall's; the button and the Generate all wait had no test",
+      "file": "changes/002-production/design.json; src/lib/assets/comfyView.ts",
+      "status": "fixed",
+      "fix": "Split into R16 and R18 (pending Joel's sign-off). Panel view and readiness moved to the pure comfyView(); tests R16 and R18 in tests/comfy.int.test.ts."
+    },
+    {
+      "id": "F22",
+      "severity": "major",
+      "requirement": "R16",
+      "title": "A failed status call showed nothing; invalid COMFYUI_URL gave an unhandled 500",
+      "file": "src/components/ComfyPanel.tsx; src/app/api/comfy/route.ts",
+      "status": "fixed",
+      "fix": "Panel shows the error before any status; GET wrapped in errorResponse; urlParts throws a named error for an invalid URL."
+    },
+    {
+      "id": "F23",
+      "severity": "major",
+      "requirement": "R17",
+      "title": "Two quick Start presses could start two ComfyUIs and orphan one",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Shared in-flight start promise on globalThis and the pid file is claimed with 'wx' before spawning (empty claim older than 30 s is cleared). Test: two simultaneous starts spawn once."
+    },
+    {
+      "id": "F24",
+      "severity": "minor",
+      "requirement": "R17",
+      "title": "Pid check accepted any process with 'main.py' in its command line",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Pid record holds the install python path and start time; the command must contain '<python> main.py' and the process must have started no earlier than the record (2 s slack). A failing ps keeps the record. Test: a foreign live pid is left alone and the record removed."
+    },
+    {
+      "id": "F25",
+      "severity": "major",
+      "requirement": "R17",
+      "title": "Stop forgot the process before it exited",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "SIGTERM to the process group, wait up to 10 s, then SIGKILL; the pid file is removed only once the process is gone. Test: a fake that ignores SIGTERM is killed and the pid file removed."
+    },
+    {
+      "id": "F26",
+      "severity": "minor",
+      "requirement": "R16",
+      "title": "ComfyUI inherited every secret in the studio's environment",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Child env limited to PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TMPDIR, HF_HOME and PYTORCH_*."
+    },
+    {
+      "id": "F27",
+      "severity": "minor",
+      "requirement": "R16",
+      "title": "Same-origin check passed under DNS rebinding",
+      "file": "src/app/api/comfy/route.ts",
+      "status": "fixed",
+      "fix": "POST also requires the Origin hostname to be localhost, 127.0.0.1 or [::1]. Tests: rebinding name and LAN IP refused with 403."
+    },
+    {
+      "id": "F28",
+      "severity": "minor",
+      "requirement": "R15",
+      "title": "The 15-minute timeout was not tested",
+      "file": "src/lib/assets/comfy.ts; tests/comfy.int.test.ts",
+      "status": "fixed",
+      "fix": "makeSketchImage takes an optional time limit (default 15 min); test with 1.5 s asserts delete + interrupt and the message."
+    },
+    {
+      "id": "F29",
+      "severity": "minor",
+      "requirement": "R17",
+      "title": "No test that a process the studio did not start is left alone",
+      "file": "tests/comfy.int.test.ts",
+      "status": "fixed",
+      "fix": "Test added (live 'sleep 30' pid in the record)."
+    },
+    {
+      "id": "F30",
+      "severity": "minor",
+      "requirement": "",
+      "title": "Generate all had no requirement; tests reused R4/R5",
+      "file": "changes/002-production/design.json; src/components/useGenerateAll.test.ts",
+      "status": "fixed",
+      "fix": "R19 and R20 added (pending Joel's sign-off); tests renamed."
+    },
+    {
+      "id": "F31",
+      "severity": "note",
+      "requirement": "R15",
+      "title": "Stop during the brief leaves the local model drafting",
+      "file": "src/lib/assets/index.ts",
+      "status": "open",
+      "fix": "Deferred: the LLM router takes no abort signal yet; the result is discarded. Worth a small change later."
+    },
+    {
+      "id": "F32",
+      "severity": "note",
+      "requirement": "R15",
+      "title": "Older ComfyUI ignores prompt_id on /interrupt",
+      "file": "src/lib/assets/comfy.ts",
+      "status": "accepted",
+      "fix": "Interrupt only when our job is the running one; single-user Mac. Installed ComfyUI is 0.43.2."
+    },
+    {
+      "id": "F33",
+      "severity": "note",
+      "requirement": "R18",
+      "title": "Generate all blocked when only animated templates remain",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "accepted",
+      "fix": "As R18 states; revisit if Joel wants it."
+    },
+    {
+      "id": "F34",
+      "severity": "note",
+      "requirement": "",
+      "title": "Status shows home and log paths to the LAN; log grows without limit",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Log truncated at start when over 10 MB. Path exposure covered by F14 (bind to 127.0.0.1), still offered separately."
     }
   ],
   "timeline": [
@@ -1124,6 +1290,18 @@
       "step": "Sketch fit for 16 GB + Start ComfyUI button (builder unavailable in this session)",
       "start": "2026-12-23T05:20:00Z",
       "end": "2026-12-23T05:35:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "Review of Generate all + ComfyUI launcher (4726775, 4b87e89)",
+      "start": "2026-12-23T05:31:00Z",
+      "end": "2026-12-23T05:34:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Fix F20-F30, F34 (builder unavailable in this session)",
+      "start": "2026-12-23T05:34:00Z",
+      "end": "2026-12-23T05:42:00Z"
     }
   ],
   "design_revisions": [

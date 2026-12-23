@@ -8,7 +8,7 @@ const shot = (code: string, extra: Partial<AssetShot> = {}): AssetShot => ({
 });
 
 describe("Generate all", () => {
-  it("R4: picks only the shots that still need a brief or a sketch, in board order", () => {
+  it("R19: picks only the shots that still need a brief or a sketch, in board order", () => {
     const shots = [
       shot("S01-01"), // nothing yet
       shot("S01-02", { brief: "b", sketchId: "m1" }), // brief and sketch: skip
@@ -21,7 +21,7 @@ describe("Generate all", () => {
     expect(shotsToGenerate(shots)).toEqual(["S01-01", "S01-03", "S02-02"]);
   });
 
-  it("R5: keeps going after one failure and stops after failures in a row", async () => {
+  it("R20: keeps going after one failure and stops after failures in a row", async () => {
     const tried: string[] = [];
     const fails = new Set(["B", "D", "E"]);
     const result = await runGenerateAll(["A", "B", "C", "D", "E", "F"], {
@@ -34,7 +34,7 @@ describe("Generate all", () => {
     expect(MAX_FAILS_IN_A_ROW).toBe(2);
   });
 
-  it("stops before the next shot when Stop is pressed", async () => {
+  it("R19: stops before the next shot when Stop is pressed", async () => {
     let stop = false;
     const tried: string[] = [];
     const result = await runGenerateAll(["A", "B", "C"], {

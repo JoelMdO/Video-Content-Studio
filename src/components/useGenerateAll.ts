@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AssetShot } from "@/lib/pipeline";
 
 /** Stop the run after this many failures in a row: a stopped ComfyUI or model would fail every shot. */
@@ -64,6 +64,12 @@ export function useGenerateAll(generate: (code: string, signal: AbortSignal) => 
   const stopRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
 
+  // leaving the Assets step unmounts the board: stop the run and cancel the shot in progress
+  useEffect(() => () => {
+    stopRef.current = true;
+    abortRef.current?.abort();
+  }, []);
+
   const start = useCallback(async (codes: string[]) => {
     if (codes.length === 0) return;
     stopRef.current = false;
@@ -100,4 +106,5 @@ export function useGenerateAll(generate: (code: string, signal: AbortSignal) => 
 // Date       : 2026-12-23
 // Reason     : "Generate all" for the Assets board: drafts the brief and sketch of every shot that needs one, in order.
 //              Stop now aborts the shot in progress (its ComfyUI job is cancelled server-side) and is not counted as a failure.
+//              Review F20: unmounting (leaving the step) stops the run the same way.
 // Impact     : Client hook and loop (runGenerateAll); calls the "generate" action of POST /api/projects/[id]/assets with an AbortSignal.

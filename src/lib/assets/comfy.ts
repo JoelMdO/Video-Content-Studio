@@ -70,7 +70,7 @@ const stopped = () => new Error("Stopped: the sketch was cancelled.");
  * Makes a rough sketch with ComfyUI (only the configured local URL is called). Mock image when AI_PROVIDER=mock.
  * When `signal` aborts (Stop pressed, request dropped) or the time runs out, the job is cancelled in ComfyUI.
  */
-export async function makeSketchImage(prompt: string, signal?: AbortSignal): Promise<SketchImage> {
+export async function makeSketchImage(prompt: string, signal?: AbortSignal, timeoutMs = TOTAL_TIMEOUT_MS): Promise<SketchImage> {
   if (imageIsMocked()) return { data: MOCK_PNG, mime: "image/png", model: "mock" };
   if (signal?.aborted) throw stopped();
   const base = comfyUrl();
@@ -87,7 +87,7 @@ export async function makeSketchImage(prompt: string, signal?: AbortSignal): Pro
   const { prompt_id } = (await queued.json()) as { prompt_id?: string };
   if (!prompt_id) throw new Error(`ComfyUI (${base}) did not return a job id.`);
 
-  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   for (;;) {
     const res = await call(base, `/history/${encodeURIComponent(prompt_id)}`);
     if (res.ok) {
@@ -115,7 +115,7 @@ export async function makeSketchImage(prompt: string, signal?: AbortSignal): Pro
     }
     if (Date.now() > deadline) {
       await cancelComfyJob(base, prompt_id);
-      throw new Error(`ComfyUI (${base}) took longer than ${TOTAL_TIMEOUT_MS / 60_000} minutes; the sketch was cancelled. Close other apps to free memory and try again.`);
+      throw new Error(`ComfyUI (${base}) took longer than ${timeoutMs >= 60_000 ? `${Math.round(timeoutMs / 60_000)} minutes` : `${Math.round(timeoutMs / 1000)} seconds`}; the sketch was cancelled. Close other apps to free memory and try again.`);
     }
     await new Promise((r) => setTimeout(r, POLL_MS));
   }

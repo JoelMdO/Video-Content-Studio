@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import type { ComfyStatus } from "@/lib/assets/comfyLauncher";
+import { comfyView, type ComfyStatus } from "@/lib/assets/comfyView";
 
 const POLL_STARTING_MS = 3000;
 const POLL_IDLE_MS = 15000;
@@ -38,7 +38,7 @@ export function ComfyPanel({ onReady, locked }: Props) {
     return () => { clearInterval(t); setElapsed(0); };
   }, [starting]);
 
-  const ready = !!status && (status.mocked || (status.running && status.modelFound !== false));
+  const { view, ready } = comfyView(status, busy === "start");
   useEffect(() => { onReady(ready); }, [ready, onReady]);
 
   async function act(action: "start" | "stop") {
@@ -53,7 +53,9 @@ export function ComfyPanel({ onReady, locked }: Props) {
     }
   }
 
-  if (!status || status.mocked) return null;
+  const errorBox = error && <div className="rounded-md border border-red-200 bg-red-50 p-2 text-red-800" data-testid="comfy-error">{error}</div>;
+  if (!status) return errorBox ? <div className="card !p-3 text-sm">{errorBox}</div> : null;
+  if (view === "hidden") return null;
 
   const modelHint = status.modelFound === false && (
     <div className="text-amber-800" data-testid="comfy-model-missing">
@@ -64,7 +66,7 @@ export function ComfyPanel({ onReady, locked }: Props) {
 
   return (
     <div className="card space-y-2 !p-3 text-sm" data-testid="comfy-panel">
-      {status.running ? (
+      {view === "running" ? (
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-emerald-700" data-testid="comfy-running">ComfyUI is running{status.modelFound ? ", model ready" : ""}.</span>
           {status.startedByApp && (
@@ -76,13 +78,13 @@ export function ComfyPanel({ onReady, locked }: Props) {
             </>
           )}
         </div>
-      ) : starting ? (
+      ) : view === "starting" ? (
         <div data-testid="comfy-starting">
           Starting ComfyUI… {elapsed}s. The first start can take a minute or two.
         </div>
-      ) : !status.local ? (
+      ) : view === "remote" ? (
         <div className="text-amber-800">ComfyUI at <code>{status.url}</code> is not answering. Start it on that machine; sketches need it.</div>
-      ) : !status.installFound ? (
+      ) : view === "no-install" ? (
         <div className="text-amber-800">
           ComfyUI was not found in <code className="break-all">{status.installDir}</code>. Set <code>COMFYUI_DIR</code> in .env.local to your ComfyUI folder (the one with main.py), then restart the studio.
         </div>
@@ -95,7 +97,7 @@ export function ComfyPanel({ onReady, locked }: Props) {
       )}
       {status.exited && !status.running && !starting && <div className="text-xs text-stone-600">{status.exited}</div>}
       {modelHint}
-      {error && <div className="rounded-md border border-red-200 bg-red-50 p-2 text-red-800">{error}</div>}
+      {errorBox}
     </div>
   );
 }
@@ -104,4 +106,5 @@ export function ComfyPanel({ onReady, locked }: Props) {
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Joel asked for a button on the Assets stage that starts ComfyUI, so he never runs a script.
+//              Review F21/F22: what to show comes from comfyView (tested); an error shows even before a status arrives.
 // Impact     : New component; calls GET/POST /api/comfy. Hidden when images are mocked (AI_PROVIDER=mock).
