@@ -4,7 +4,7 @@ import { MAX_FAILS_IN_A_ROW, generateActionFor, runGenerateAll, shotsToGenerate 
 
 const shot = (code: string, extra: Partial<AssetShot> = {}): AssetShot => ({
   code, sectionIndex: 0, shotIndex: 0, sectionTitle: "", visual: "v", onScreenText: "", durationSec: 3,
-  assetType: "generated-image", brief: "", sketchPrompt: "", ...extra,
+  assetType: "generated-image", brief: "", sketchPrompt: "", sketchPromptEdited: false, ...extra,
 });
 
 describe("Generate all", () => {

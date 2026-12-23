@@ -340,6 +340,21 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect((await assets(id, { action: "save", edits: [{ code: "S01-01", sketchPrompt: "x".repeat(1001) }] })).status).toBe(400);
   });
 
+  it("R24: a saved prompt edit is marked as Joel's, and a new AI draft clears the mark", async () => {
+    await setSettings(allMock);
+    const id = await projectWithAssets();
+    await assets(id, { action: "generate", code: "S01-01" });
+    expect((await shotOf(id, "S01-01")).sketchPromptEdited).toBe(false);
+    const same = (await shotOf(id, "S01-01")).sketchPrompt;
+    await assets(id, { action: "save", edits: [{ code: "S01-01", sketchPrompt: same }] }); // unchanged text is not an edit
+    expect((await shotOf(id, "S01-01")).sketchPromptEdited).toBe(false);
+    await assets(id, { action: "save", edits: [{ code: "S01-01", sketchPrompt: "my own prompt" }] });
+    expect((await shotOf(id, "S01-01")).sketchPromptEdited).toBe(true);
+    await assets(id, { action: "generate", code: "S01-01" });
+    expect(await shotOf(id, "S01-01")).toMatchObject({ sketchPromptEdited: false });
+    expect((await shotOf(id, "S01-01")).sketchPrompt).toContain("mock subject");
+  });
+
   it("R19: the prompt action drafts only the sketch prompt and keeps Joel's edited brief", async () => {
     await setSettings(allMock);
     const id = await projectWithAssets();

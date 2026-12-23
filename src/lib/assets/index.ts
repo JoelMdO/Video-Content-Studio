@@ -58,7 +58,7 @@ export async function writeSketchPrompt(projectId: string, code: string) {
   const shot = findShot(projectId, code);
   if (shot.assetType === "animated-template") throw new Error(`Shot ${code} is an animated template: it has no sketch prompt.`);
   const { data, model } = await draftBrief(projectId, code);
-  updateShots(projectId, { [code]: (s) => ({ ...s, sketchPrompt: data.sketchPrompt }) }, "ai", { model });
+  updateShots(projectId, { [code]: (s) => ({ ...s, sketchPrompt: data.sketchPrompt, sketchPromptEdited: false }) }, "ai", { model });
 }
 
 /**
@@ -69,7 +69,7 @@ export async function generateSlot(projectId: string, code: string) {
   const shot = findShot(projectId, code);
   const { data, model } = await draftBrief(projectId, code);
   const isTemplate = shot.assetType === "animated-template";
-  updateShots(projectId, { [code]: (s) => ({ ...s, brief: data.brief, ...(isTemplate ? {} : { sketchPrompt: data.sketchPrompt }) }) }, "ai", { model });
+  updateShots(projectId, { [code]: (s) => ({ ...s, brief: data.brief, ...(isTemplate ? {} : { sketchPrompt: data.sketchPrompt, sketchPromptEdited: false }) }) }, "ai", { model });
 }
 
 export const EditsSchema = z.array(z.object({
@@ -84,7 +84,7 @@ export function editShots(projectId: string, edits: z.infer<typeof EditsSchema>)
     patches[e.code] = (s) => ({
       ...s,
       ...(e.brief !== undefined ? { brief: e.brief } : {}),
-      ...(e.sketchPrompt !== undefined ? { sketchPrompt: e.sketchPrompt } : {}),
+      ...(e.sketchPrompt !== undefined && e.sketchPrompt !== s.sketchPrompt ? { sketchPrompt: e.sketchPrompt, sketchPromptEdited: true } : {}),
       ...(e.template === null ? { template: undefined } : e.template ? { template: e.template } : {}),
     });
   }
@@ -138,3 +138,4 @@ export function assetsView(projectId: string) {
 // Impact     : makeSketch and drawSketch take an optional AbortSignal. generateSlot no longer draws (no ComfyUI needed) and saves
 //              brief + sketchPrompt together. EditsSchema accepts sketchPrompt (max 1000).
 //              Review F36: writeSketchPrompt drafts only the prompt, keeping an existing (maybe edited) brief.
+//              Joel: a saved prompt edit sets sketchPromptEdited; an AI draft clears it (the board confirms before replacing).

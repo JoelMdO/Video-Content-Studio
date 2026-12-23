@@ -336,7 +336,16 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                     </div>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    <button className="btn-secondary" disabled={!!busy} onClick={() => run(`generate:${shot.code}`, { action: "generate", code: shot.code })}>
+                    <button
+                      className="btn-secondary" disabled={!!busy}
+                      onClick={() => {
+                        const editing = prompts[shot.code] !== undefined && prompts[shot.code] !== shot.sketchPrompt;
+                        if (!isTemplate && (shot.sketchPromptEdited || editing)
+                          && !window.confirm(`Replace your sketch prompt for ${shot.code} with a new AI draft? The brief is rewritten too.`)) return;
+                        setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code)));
+                        run(`generate:${shot.code}`, { action: "generate", code: shot.code });
+                      }}
+                    >
                       {busy === `generate:${shot.code}` ? "Working…" : isTemplate ? "Generate brief" : "Generate brief + sketch prompt"}
                     </button>
                     <label className={`btn-secondary cursor-pointer ${busy ? "pointer-events-none opacity-50" : ""}`}>
@@ -365,6 +374,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 // Reason     : Added "Generate all" (GenerateAllBar + useGenerateAll) above the shot grid, and the ComfyUI panel (start/stop) above it.
 //              Joel: each shot has an editable Sketch prompt (AI draft from Generate) and a Draw sketch button (Cancel while drawing);
 //              clicking an image opens it large with zoom (ImageViewer).
+//              Joel: Generate asks before replacing a sketch prompt he edited (saved or still being typed).
 //              Review F36-F38, F44: Generate all only drafts the prompt of a shot that has a brief; a pointer-down flag keeps the
 //              Draw click from being lost in Safari, and an unclicked Draw saves the edit; text boxes are locked during Generate all.
 // Impact     : Generate and Generate all draft brief + sketch prompt only (no ComfyUI needed). Draw sketch saves an unsaved prompt

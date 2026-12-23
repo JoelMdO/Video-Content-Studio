@@ -42,6 +42,11 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   await expect(prompt).toHaveValue("pilot's hand holding a ticket, close-up"); // the edit was saved before drawing
   await expect(slot.getByRole("button", { name: "Redraw sketch" })).toBeEnabled();
 
+  // Generate asks before replacing Joel's prompt: cancelling keeps it
+  page.once("dialog", (d) => { expect(d.message()).toContain("Replace your sketch prompt for S01-01"); d.dismiss(); });
+  await slot.getByRole("button", { name: "Generate brief + sketch prompt" }).click();
+  await expect(prompt).toHaveValue("pilot's hand holding a ticket, close-up");
+
   // the sketch opens large with zoom; Esc closes it
   await slot.getByRole("button", { name: "Open S01-01 sketch large" }).click();
   const viewer = page.getByTestId("image-viewer");

@@ -143,6 +143,12 @@
       "text": "When Joel clicks a shot's image, the system shall open it full screen with Fit, 100%, 200% and 400% zoom.",
       "risk": "low",
       "tests": "1 e2e"
+    },
+    {
+      "id": "R24",
+      "text": "When Joel generates a shot whose sketch prompt he edited, the system shall ask him to confirm before replacing it.",
+      "risk": "low",
+      "tests": "1 integration + 1 e2e"
     }
   ],
   "architecture": {
@@ -587,6 +593,12 @@
     {
       "what": "Sketch prompts: Generate drafts the brief and an editable sketch prompt (no image); Draw sketch makes the image from that prompt (subject first, style after; Cancel while drawing); click an image to open it large with zoom. Generate all drafts briefs and prompts only, so it no longer needs ComfyUI; Draw sketch waits for it instead. R4, R18, R19 reworded; R21-R23 added.",
       "why": "Sketches did not match the shot (S01-02 'pilot's hand' drew a crowd): the 670-character brief, with colours, text and several subjects, was the image prompt. Joel wants to review the prompt before drawing and to zoom into the result.",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Generate asks before replacing a sketch prompt Joel edited (new shot field sketchPromptEdited: set by a saved edit, cleared by an AI draft). R24 added.",
+      "why": "Review F43; Joel chose to confirm",
       "approved_by": "Joel",
       "approved_at": "2026-12-23"
     }
@@ -1349,8 +1361,8 @@
       "requirement": "R4",
       "title": "Per-shot Generate replaces an edited sketch prompt without asking",
       "file": "src/lib/assets/index.ts",
-      "status": "open",
-      "fix": "For Joel to decide: confirm before replacing, or keep as is (the brief already behaved this way)."
+      "status": "fixed",
+      "fix": "Joel chose a confirmation: Generate asks before replacing an edited prompt (saved or being typed); Cancel keeps it. R24, tests in assets.int and e2e."
     },
     {
       "id": "F44",

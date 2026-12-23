@@ -105,6 +105,7 @@ export const AssetShotSchema = z.object({
   assetType: z.enum(ASSET_TYPES),
   brief: z.string().max(4000).default(""),
   sketchPrompt: z.string().max(1000).default(""), // what ComfyUI draws: AI draft, edited by Joel (English, short)
+  sketchPromptEdited: z.boolean().default(false), // Joel saved his own prompt: Generate asks before replacing it
   sketchId: z.string().optional(),
   finalId: z.string().optional(),
   finalLinkedAt: z.number().optional(), // when the final was linked: the drop file's modified time, or the upload time; only a newer drop file replaces it
@@ -211,7 +212,7 @@ export function buildAssets(board: Storyboard, previous?: Assets): Assets {
       shots.push({
         code, sectionIndex: i, shotIndex: k, sectionTitle: sec.beatTitle, visual: shot.visual,
         onScreenText: shot.onScreenText, durationSec: shot.durationSec, assetType: shot.assetType,
-        brief: keep?.brief ?? "", sketchPrompt: keep?.sketchPrompt ?? "", sketchId: keep?.sketchId, finalId: keep?.finalId, finalLinkedAt: keep?.finalLinkedAt, renderId: keep?.renderId, template: keep?.template,
+        brief: keep?.brief ?? "", sketchPrompt: keep?.sketchPrompt ?? "", sketchPromptEdited: keep?.sketchPromptEdited ?? false, sketchId: keep?.sketchId, finalId: keep?.finalId, finalLinkedAt: keep?.finalLinkedAt, renderId: keep?.renderId, template: keep?.template,
       });
     });
   });
@@ -230,5 +231,6 @@ export function assetsMatchBoard(assets: Assets, board: Storyboard) {
 // CHANGE LOG
 // Changed by : Claude
 // Date       : 2026-12-23
-// Reason     : Shots get a sketch prompt (AI draft, editable) that the sketch is drawn from, instead of the long brief.
+// Reason     : Shots get a sketch prompt (AI draft, editable) that the sketch is drawn from, instead of the long brief;
+//              sketchPromptEdited marks Joel's own prompt (Generate asks before replacing it).
 // Impact     : AssetShotSchema.sketchPrompt defaults to "": existing assets JSON parses unchanged.
