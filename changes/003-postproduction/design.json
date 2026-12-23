@@ -74,7 +74,7 @@
     },
     {
       "id": "R12",
-      "text": "The system shall time each caption from its sentence take, in lines of at most 42 characters and cues of at most 2 lines.",
+      "text": "The system shall split captions into cues of at most 2 lines of at most 42 characters, timed from each sentence take, or by word count where a section uses an uploaded recording.",
       "risk": "medium",
       "tests": "1 unit"
     },
@@ -434,14 +434,14 @@
     {
       "what": "Voice reference stored as one file DATA_DIR/voice/reference.wav (24 kHz mono, 5-60 s) instead of a 'voice-ref' media row; voice settings are {exaggeration, cfgWeight, watermark (default on), referenceName, referenceSec}. New routes: GET/PUT /api/voice, GET/POST /api/voice/reference, POST /api/projects/[id]/voiceover/upload (streamed upload, instead of an action of /voiceover); voiceover actions clear-upload and unapprove. Takes are refused without a reference.",
       "why": "Reviewer F50: one reference per studio (not per project) is simpler; uploads must stream; the watermark needed a setting.",
-      "approved_by": null,
-      "approved_at": null
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
     },
     {
       "what": "R12 rewritten: 'The system shall split captions into cues of at most 2 lines of at most 42 characters, timed from each sentence take, or by word count where a section uses an uploaded recording.'",
       "why": "Reviewer F58: matches Q2 as approved (uploads spread by word count until Whisper).",
-      "approved_by": null,
-      "approved_at": null
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
     }
   ],
   "implementation": [
@@ -530,7 +530,7 @@
         "id": "F50",
         "severity": "blocker",
         "summary": "Routes and voice settings shape not in the design; changes_after_approval empty",
-        "status": "waiting for Joel's approval (changes_after_approval)"
+        "status": "fixed: recorded in changes_after_approval, approved by Joel 2026-12-23"
       },
       {
         "id": "F51",
@@ -578,7 +578,7 @@
         "id": "F58",
         "severity": "minor",
         "summary": "R12 wording vs approved upload captions",
-        "status": "waiting for Joel's approval (changes_after_approval)"
+        "status": "fixed: recorded in changes_after_approval, approved by Joel 2026-12-23"
       },
       {
         "id": "F59",
