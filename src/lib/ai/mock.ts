@@ -45,7 +45,11 @@ export function mockOutput(step: AiStep, prompt: string): unknown {
     }
     case "brief": {
       const m = prompt.match(/Shot (S\d{2}-\d{2})/);
-      return { brief: `Mock brief for shot ${m?.[1] ?? "?"} (take ${++briefTakes}): a clean composition with the key subject centred, calm colours and room for the on-screen text.` };
+      const take = ++briefTakes;
+      return {
+        brief: `Mock brief for shot ${m?.[1] ?? "?"} (take ${take}): a clean composition with the key subject centred, calm colours and room for the on-screen text.`,
+        sketchPrompt: `mock subject of shot ${m?.[1] ?? "?"}, centred, medium shot (take ${take})`,
+      };
     }
     case "storyboard": {
       const m = prompt.match(/Section (\d+) of (\d+)/);
@@ -59,3 +63,9 @@ export function mockOutput(step: AiStep, prompt: string): unknown {
     }
   }
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : The mock brief also returns a sketch prompt.
+// Impact     : Tests and e2e only.

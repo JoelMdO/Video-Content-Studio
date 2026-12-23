@@ -6,6 +6,7 @@ import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/
 import { shotsToGenerate, useGenerateAll } from "./useGenerateAll";
 import { GenerateAllBar } from "./GenerateAllBar";
 import { ComfyPanel } from "./ComfyPanel";
+import { ImageViewer } from "./ImageViewer";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
 type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video" }>; visuals: Record<string, { source: "final" | "render"; mediaId: string } | null> };
@@ -20,6 +21,9 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const [busy, setBusy] = useState<string>(""); // "start" or "<action>:<code>"
   const [error, setError] = useState("");
   const [briefs, setBriefs] = useState<Record<string, string>>({});
+  const [prompts, setPrompts] = useState<Record<string, string>>({}); // unsaved sketch prompt edits
+  const [viewing, setViewing] = useState<{ src: string; alt: string } | null>(null);
+  const drawAbort = useRef<AbortController | null>(null);
   const [templates, setTemplates] = useState<Record<string, { name: string; fields: Record<string, string> }>>({});
   const [elapsed, setElapsed] = useState(0);
   const [comfyReady, setComfyReady] = useState(false);
@@ -49,9 +53,9 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
     return () => { live = false; clearInterval(t); };
   }, [started, post]);
 
-  // seconds since a render started (renders take a while)
+  // seconds since a render or a sketch started (both take a while)
   useEffect(() => {
-    if (!busy.startsWith("render:")) return;
+    if (!busy.startsWith("render:") && !busy.startsWith("sketch:")) return;
     const from = Date.now();
     const t = setInterval(() => setElapsed(Math.round((Date.now() - from) / 1000)), 1000);
     return () => { clearInterval(t); setElapsed(0); };
@@ -69,6 +73,29 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
       setBusy("");
     }
   }
+
+  /** Saves an unsaved prompt edit first, then draws the sketch from the shot's prompt. Cancel aborts it (and its ComfyUI job). */
+  async function drawSketch(code: string) {
+    setError("");
+    setBusy(`sketch:${code}`);
+    const ctrl = new AbortController();
+    drawAbort.current = ctrl;
+    try {
+      const edited = prompts[code];
+      if (edited !== undefined) {
+        await post({ action: "save", edits: [{ code, sketchPrompt: edited }] });
+        setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== code)));
+      }
+      apply(await api<View>(`/api/projects/${projectId}/assets`, { method: "POST", json: { action: "sketch", code }, signal: ctrl.signal }));
+    } catch (e) {
+      setError(ctrl.signal.aborted ? `Sketch of ${code} cancelled.` : (e as Error).message);
+      await post({ action: "scan" }).catch(() => {});
+    } finally {
+      drawAbort.current = null;
+      setBusy("");
+    }
+  }
+  useEffect(() => () => drawAbort.current?.abort(), []); // leaving the step cancels a sketch in progress
 
   const generateOne = useCallback(async (code: string, signal: AbortSignal) => {
     try {
@@ -160,12 +187,11 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
       )}
       {error && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
 
-      <ComfyPanel onReady={setComfyReady} locked={all.state.running} />
+      <ComfyPanel onReady={setComfyReady} locked={busy.startsWith("sketch:")} />
       <GenerateAllBar
         todo={shotsToGenerate(data.shots)}
         state={all.state}
-        disabled={!!busy || !!view?.approved || !comfyReady}
-        hint={comfyReady ? undefined : "Start ComfyUI above first: every sketch needs it."}
+        disabled={!!busy || !!view?.approved}
         onStart={(codes) => { setError(""); all.start(codes); }}
         onStop={all.stop}
         onDismiss={all.dismiss}
@@ -203,8 +229,14 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                     ) : shownId && kind === "video" ? (
                       <video className="h-full w-full object-contain" src={mediaUrl(shownId)} controls muted preload="metadata" />
                     ) : shownId && kind === "image" ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img className="h-full w-full object-contain" src={mediaUrl(shownId)} alt={`${shot.code} ${visual ? "final" : "sketch"}`} />
+                      <button
+                        type="button" className="h-full w-full cursor-zoom-in" title="Click to open large and zoom"
+                        aria-label={`Open ${shot.code} ${visual ? "final" : "sketch"} large`}
+                        onClick={() => setViewing({ src: mediaUrl(shownId), alt: `${shot.code} ${visual ? "final" : "sketch"}` })}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img className="h-full w-full object-contain" src={mediaUrl(shownId)} alt={`${shot.code} ${visual ? "final" : "sketch"}`} />
+                      </button>
                     ) : (
                       "No visual yet"
                     )}
@@ -222,6 +254,43 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                       }}
                     />
                   </div>
+                  {!isTemplate && (
+                    <div>
+                      <label className="label">Sketch prompt</label>
+                      <textarea
+                        className="field h-16 text-xs" aria-label={`Sketch prompt ${shot.code}`} maxLength={1000}
+                        placeholder="Generate drafts this. Main subject first, then action, framing and background. English, no colours or text."
+                        value={prompts[shot.code] ?? shot.sketchPrompt}
+                        onChange={(e) => setPrompts({ ...prompts, [shot.code]: e.target.value })}
+                        onBlur={(e) => {
+                          const edited = prompts[shot.code];
+                          if (edited === undefined || busy.startsWith(`sketch:${shot.code}`)) return;
+                          // going to Draw sketch: it saves this edit itself (a save here would disable the button mid-click)
+                          if ((e.relatedTarget as HTMLElement | null)?.dataset.draw === shot.code) return;
+                          if (edited === shot.sketchPrompt) { setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code))); return; }
+                          run(`save:${shot.code}`, { action: "save", edits: [{ code: shot.code, sketchPrompt: edited }] })
+                            .then(() => setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code))));
+                        }}
+                      />
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {busy === `sketch:${shot.code}` ? (
+                          <>
+                            <span className="text-xs text-stone-600">Drawing… {elapsed}s</span>
+                            <button className="btn-ghost" onClick={() => drawAbort.current?.abort()}>Cancel</button>
+                          </>
+                        ) : (
+                          <button
+                            className="btn-primary" data-draw={shot.code} onClick={() => drawSketch(shot.code)}
+                            disabled={!!busy || !comfyReady || !(prompts[shot.code] ?? shot.sketchPrompt).trim()}
+                            title={!comfyReady ? "Start ComfyUI above first" : undefined}
+                          >
+                            {shot.sketchId ? "Redraw sketch" : "Draw sketch"}
+                          </button>
+                        )}
+                        {!comfyReady && <span className="text-xs text-stone-500">Start ComfyUI above to draw.</span>}
+                      </div>
+                    </div>
+                  )}
                   {isTemplate && (
                     <div className="space-y-2 rounded border border-stone-200 bg-stone-50 p-2" data-testid={`template-${shot.code}`}>
                       <p className="text-xs text-stone-600">Finish this shot by rendering a template, or upload a finished clip.</p>
@@ -248,7 +317,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button className="btn-secondary" disabled={!!busy} onClick={() => run(`generate:${shot.code}`, { action: "generate", code: shot.code })}>
-                      {busy === `generate:${shot.code}` ? "Working…" : isTemplate ? "Generate brief" : "Generate brief + sketch"}
+                      {busy === `generate:${shot.code}` ? "Working…" : isTemplate ? "Generate brief" : "Generate brief + sketch prompt"}
                     </button>
                     <label className={`btn-secondary cursor-pointer ${busy ? "pointer-events-none opacity-50" : ""}`}>
                       {busy === `upload:${shot.code}` ? "Uploading…" : "Upload final"}
@@ -258,13 +327,14 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                       />
                     </label>
                   </div>
-                  {working && <div className="text-xs text-stone-500">Working…</div>}
+                  {working && !busy.startsWith("sketch:") && <div className="text-xs text-stone-500">Working…</div>}
                 </div>
               );
             })}
           </div>
         </section>
       ))}
+      {viewing && <ImageViewer src={viewing.src} alt={viewing.alt} onClose={() => setViewing(null)} />}
     </div>
   );
 }
@@ -273,5 +343,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Added "Generate all" (GenerateAllBar + useGenerateAll) above the shot grid, and the ComfyUI panel (start/stop) above it.
-// Impact     : Uses the existing per-shot "generate" action with an AbortSignal (Stop cancels the shot); per-shot buttons are disabled
-//              while it runs; "Generate all" waits until ComfyUI is running with the model (always ready when images are mocked).
+//              Joel: each shot has an editable Sketch prompt (AI draft from Generate) and a Draw sketch button (Cancel while drawing);
+//              clicking an image opens it large with zoom (ImageViewer).
+// Impact     : Generate and Generate all draft brief + sketch prompt only (no ComfyUI needed). Draw sketch saves an unsaved prompt
+//              edit, then calls the "sketch" action; it is disabled until ComfyUI runs with the model (always ready when images are mocked).

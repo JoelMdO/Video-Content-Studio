@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AssetShot } from "@/lib/pipeline";
 
-/** Stop the run after this many failures in a row: a stopped ComfyUI or model would fail every shot. */
+/** Stop the run after this many failures in a row: a stopped model would fail every shot. */
 export const MAX_FAILS_IN_A_ROW = 2;
 
 export type GenerateAllState = {
@@ -17,11 +17,11 @@ export type GenerateAllState = {
 
 const IDLE: GenerateAllState = { running: false, done: 0, total: 0, current: "", failed: [], stoppedEarly: false, stopping: false };
 
-/** Shots that still need a brief or a sketch. Shots with a final file or rendered clip are finished and skipped. */
+/** Shots that still need a brief or a sketch prompt. Shots with a final file or rendered clip are finished and skipped. */
 export function shotsToGenerate(shots: AssetShot[]): string[] {
   return shots
     .filter((s) => !s.finalId && !s.renderId)
-    .filter((s) => !s.brief.trim() || (s.assetType !== "animated-template" && !s.sketchId))
+    .filter((s) => !s.brief.trim() || (s.assetType !== "animated-template" && !s.sketchPrompt.trim()))
     .map((s) => s.code);
 }
 
@@ -107,4 +107,5 @@ export function useGenerateAll(generate: (code: string, signal: AbortSignal) => 
 // Reason     : "Generate all" for the Assets board: drafts the brief and sketch of every shot that needs one, in order.
 //              Stop now aborts the shot in progress (its ComfyUI job is cancelled server-side) and is not counted as a failure.
 //              Review F20: unmounting (leaving the step) stops the run the same way.
+//              Joel: a shot needs generating when it has no brief or (not a template) no sketch prompt; drawing is separate.
 // Impact     : Client hook and loop (runGenerateAll); calls the "generate" action of POST /api/projects/[id]/assets with an AbortSignal.

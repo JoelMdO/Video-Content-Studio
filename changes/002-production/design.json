@@ -26,7 +26,7 @@
     },
     {
       "id": "R4",
-      "text": "When Joel generates a shot's asset slot, the system shall write a brief for the shot and, for every type except animated template, create a rough sketch image.",
+      "text": "When Joel generates a shot's asset slot, the system shall write a brief for the shot and, for every type except animated template, a draft sketch prompt.",
       "risk": "high",
       "tests": "1 integration (mock model and mock image)"
     },
@@ -110,13 +110,13 @@
     },
     {
       "id": "R18",
-      "text": "While ComfyUI is not running with the sketch model and images are not mocked, the system shall keep Generate all disabled.",
+      "text": "While ComfyUI is not running with the sketch model and images are not mocked, the system shall keep Draw sketch disabled.",
       "risk": "medium",
       "tests": "1 unit"
     },
     {
       "id": "R19",
-      "text": "When Joel starts Generate all, the system shall generate every shot that still needs a brief or sketch, one shot at a time.",
+      "text": "When Joel starts Generate all, the system shall draft the brief and sketch prompt of every shot that still needs one, one shot at a time.",
       "risk": "medium",
       "tests": "2 unit + 1 e2e"
     },
@@ -125,6 +125,24 @@
       "text": "If 2 shots in a row fail during Generate all, then the system shall stop the run and name the failed shots.",
       "risk": "medium",
       "tests": "1 unit"
+    },
+    {
+      "id": "R21",
+      "text": "When Joel draws a shot's sketch, the system shall make the image from the shot's sketch prompt, followed by the sketch style.",
+      "risk": "medium",
+      "tests": "2 integration + 1 e2e"
+    },
+    {
+      "id": "R22",
+      "text": "The system shall let Joel edit a shot's sketch prompt of at most 1000 characters.",
+      "risk": "low",
+      "tests": "1 integration + 1 e2e"
+    },
+    {
+      "id": "R23",
+      "text": "When Joel clicks a shot's image, the system shall open it full screen with Fit, 100%, 200% and 400% zoom.",
+      "risk": "low",
+      "tests": "1 e2e"
     }
   ],
   "architecture": {
@@ -481,6 +499,20 @@
       ],
       "group": 3,
       "done": true
+    },
+    {
+      "id": "T11",
+      "title": "Sketch prompt (AI draft, editable), Draw sketch from it, image viewer with zoom",
+      "delivers": [
+        "R4",
+        "R18",
+        "R19",
+        "R21",
+        "R22",
+        "R23"
+      ],
+      "group": 3,
+      "done": true
     }
   ],
   "test_plan": {
@@ -551,6 +583,12 @@
       "approved_by": null,
       "approved_at": null,
       "status": "pending Joel's sign-off"
+    },
+    {
+      "what": "Sketch prompts: Generate drafts the brief and an editable sketch prompt (no image); Draw sketch makes the image from that prompt (subject first, style after; Cancel while drawing); click an image to open it large with zoom. Generate all drafts briefs and prompts only, so it no longer needs ComfyUI; Draw sketch waits for it instead. R4, R18, R19 reworded; R21-R23 added.",
+      "why": "Sketches did not match the shot (S01-02 'pilot's hand' drew a crowd): the 670-character brief, with colours, text and several subjects, was the image prompt. Joel wants to review the prompt before drawing and to zoom into the result.",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
     }
   ],
   "implementation": [
@@ -898,6 +936,16 @@
       "path": "src/lib/assets/comfyView.ts",
       "component": "comfy_launcher",
       "what": "ComfyStatus type and the pure comfyView() used by the panel (R16, R18)"
+    },
+    {
+      "path": "src/lib/ai/generate.ts, src/lib/ai/prompts.ts, src/lib/ai/mock.ts",
+      "component": "production_lib",
+      "what": "generateBrief returns { brief, sketchPrompt }; SKETCH_PROMPT_RULES kept in code"
+    },
+    {
+      "path": "src/components/ImageViewer.tsx",
+      "component": "assets_ui",
+      "what": "Full-screen image with Fit/100/200/400% zoom, drag to pan, Esc to close"
     }
   ],
   "review": [
@@ -1302,6 +1350,12 @@
       "step": "Fix F20-F30, F34 (builder unavailable in this session)",
       "start": "2026-12-23T05:34:00Z",
       "end": "2026-12-23T05:42:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Sketch prompts + image viewer (builder unavailable in this session)",
+      "start": "2026-12-23T06:00:00Z",
+      "end": "2026-12-23T06:25:00Z"
     }
   ],
   "design_revisions": [

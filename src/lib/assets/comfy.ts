@@ -23,7 +23,7 @@ export function sketchWorkflow(prompt: string, seed: number, checkpoint: string)
     "3": { class_type: "KSampler", inputs: { seed, steps: SKETCH_STEPS, cfg: 7, sampler_name: "euler", scheduler: "normal", denoise: 1, model: ["4", 0], positive: ["6", 0], negative: ["7", 0], latent_image: ["5", 0] } },
     "4": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: checkpoint } },
     "5": { class_type: "EmptyLatentImage", inputs: { ...SKETCH_SIZE, batch_size: 1 } },
-    "6": { class_type: "CLIPTextEncode", inputs: { text: `${SKETCH_STYLE}, ${prompt}`, clip: ["4", 1] } },
+    "6": { class_type: "CLIPTextEncode", inputs: { text: `${prompt}, ${SKETCH_STYLE}`, clip: ["4", 1] } },
     "7": { class_type: "CLIPTextEncode", inputs: { text: SKETCH_NEGATIVE, clip: ["4", 1] } },
     "8": { class_type: "VAEDecode", inputs: { samples: ["3", 0], vae: ["4", 2] } },
     "9": { class_type: "SaveImage", inputs: { filename_prefix: "studio-sketch", images: ["8", 0] } },
@@ -125,4 +125,5 @@ export async function makeSketchImage(prompt: string, signal?: AbortSignal, time
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : SDXL at 1344x768/25 steps swapped a 16 GB Mac (11+ min per image, audio dropouts) and timed-out jobs kept running in ComfyUI.
+//              The shot's own prompt now comes first and the style after it, so the subject weighs most.
 // Impact     : Sketches are 1024x576 at 15 steps; wait up to 15 min; makeSketchImage takes an optional AbortSignal and cancels its own ComfyUI job on abort or timeout (cancelComfyJob). Callers without a signal are unchanged.

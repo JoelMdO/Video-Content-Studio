@@ -28,7 +28,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
     else if (body.action === "render") await renderTemplate(id, body.code, body.template);
     else if (body.action === "scan") scanDrop(id);
     else if (body.action === "save") editShots(id, body.edits);
-    else if (body.action === "generate") await generateSlot(id, body.code, req.signal); // Stop in the board drops the request: the ComfyUI job is cancelled
+    else if (body.action === "generate") await generateSlot(id, body.code); // brief + sketch prompt; drawing is the "sketch" action
     else if (body.action === "approve") setStepStatus(id, "assets", "approved");
     else setStepStatus(id, "assets", "draft");
     return Response.json(assetsView(id));
@@ -40,5 +40,5 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
 // CHANGE LOG
 // Changed by : Claude
 // Date       : 2026-12-23
-// Reason     : Pass the request's abort signal to sketch and generate so a dropped request cancels its ComfyUI job.
+// Reason     : Pass the request's abort signal to sketch so a dropped request cancels its ComfyUI job (generate no longer draws).
 // Impact     : No change to the actions or their responses.

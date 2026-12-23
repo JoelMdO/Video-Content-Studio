@@ -56,13 +56,17 @@ describe("assets step", () => {
 });
 
 describe("brief and sketch", () => {
-  it("R4: writes a brief and a sketch for a shot, and only a brief for an animated template", async () => {
+  it("R4: drafts a brief and a sketch prompt for a shot (no image), and only a brief for an animated template; R21: the sketch is drawn on request", async () => {
     await setSettings(allMock);
     const id = await projectWithAssets((board) => { board.sections[0].shots[1].assetType = "animated-template"; });
     const r = await assets(id, { action: "generate", code: "S01-01" });
     expect(r.status).toBe(200);
+    const drafted = await shotOf(id, "S01-01");
+    expect(drafted.brief).toContain("Mock brief for shot S01-01");
+    expect(drafted.sketchPrompt).toContain("mock subject of shot S01-01");
+    expect(drafted.sketchId).toBeUndefined(); // Joel reviews the prompt before anything is drawn
+    expect((await assets(id, { action: "sketch", code: "S01-01" })).status).toBe(200);
     const shot = await shotOf(id, "S01-01");
-    expect(shot.brief).toContain("Mock brief for shot S01-01");
     expect(shot.sketchId).toBeTruthy();
     const row = db.select().from(schema.media).all().find((m) => m.id === shot.sketchId)!;
     expect(row).toMatchObject({ projectId: id, role: "sketch", ref: "S01-01", kind: "image", source: "ai", mime: "image/png" });
@@ -74,6 +78,7 @@ describe("brief and sketch", () => {
     const t = await shotOf(id, "S01-02");
     expect(t.brief).toContain("S01-02");
     expect(t.sketchId).toBeUndefined();
+    expect(t.sketchPrompt).toBe("");
     expect((await assets(id, { action: "sketch", code: "S01-02" })).json.error).toMatch(/animated template/i);
     expect((await assets(id, { action: "brief", code: "S99-99" })).status).toBe(400);
     // saved templates are checked: unknown names and fields the template cannot render are refused
@@ -84,9 +89,11 @@ describe("brief and sketch", () => {
     expect((await assets(id, { action: "save", edits: [{ code: "S01-02", template: { name: "stat", fields: { value: "5", label: "x" } } }] })).status).toBe(200);
   });
 
-  it("R4: queues the sketch workflow on ComfyUI, waits for the result and stores the image", async () => {
+  it("R21: queues the sketch workflow on ComfyUI with the shot's sketch prompt first, waits for the result and stores the image", async () => {
     await setSettings(allMock);
     const id = await projectWithAssets();
+    await assets(id, { action: "generate", code: "S01-01" });
+    await assets(id, { action: "save", edits: [{ code: "S01-01", sketchPrompt: "pilot's hand holding a ticket, close-up" }] });
     const seen: { queued?: { prompt: Record<string, { class_type: string; inputs: Record<string, unknown> }> }; polls: number } = { polls: 0 };
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
     const server = http.createServer((req, res) => {
@@ -119,7 +126,10 @@ describe("brief and sketch", () => {
     const sketchId = (await shotOf(id, "S01-01")).sketchId;
     const nodes = Object.values(seen.queued!.prompt);
     expect(nodes.find((n) => n.class_type === "CheckpointLoaderSimple")!.inputs.ckpt_name).toBe("test-model.safetensors");
-    expect(String(nodes.find((n) => n.class_type === "CLIPTextEncode")!.inputs.text)).toContain("sketch");
+    const text = String(nodes.find((n) => n.class_type === "CLIPTextEncode")!.inputs.text);
+    expect(text.startsWith("pilot's hand holding a ticket, close-up, ")).toBe(true); // subject first, then the sketch style
+    expect(text).toContain("sketch");
+    expect(text).not.toContain("Mock brief"); // the long brief is not sent to the image model
     const row = db.select().from(schema.media).all().find((m) => m.id === sketchId)!;
     expect(row.model).toBe("comfyui:test-model.safetensors");
   });
@@ -168,13 +178,12 @@ describe("brief and sketch", () => {
       const sketch = await assets(id, { action: "sketch", code: "S01-01" });
       expect(sketch.status).toBe(400);
       expect(sketch.json.error).toContain("ComfyUI (http://127.0.0.1:9) is not reachable");
-      const both = await assets(id, { action: "generate", code: "S01-01" }); // new brief saved, sketch fails
-      expect(both.json.error).toContain("ComfyUI");
     } finally {
       process.env.AI_PROVIDER = savedProvider;
     }
     expect((await shotOf(id, "S01-01")).sketchId).toBe(before.sketchId);
-    expect((await shotOf(id, "S01-01")).brief).toBe(before.brief); // generate is all or nothing: no new brief without its sketch
+    expect((await shotOf(id, "S01-01")).brief).toBe(before.brief);
+    expect((await shotOf(id, "S01-01")).sketchPrompt).toBe(before.sketchPrompt);
 
     // model down: Ollama on a closed port; the earlier brief stays
     await setSettings({ ...allMock, brief: { provider: "ollama", model: "qwen-test" } });
@@ -289,6 +298,7 @@ describe("drop folder, uploads, checklist and approval", () => {
   it("R7: an uploaded final file is linked to its shot and replaces the sketch", async () => {
     const id = await projectWithAssets();
     await assets(id, { action: "generate", code: "S01-01" });
+    await assets(id, { action: "sketch", code: "S01-01" });
     const sketch = (await shotOf(id, "S01-01")).sketchId;
     const r = await uploadFinal(id, "S01-01", "render.png");
     expect(r.status).toBe(200);
@@ -315,6 +325,18 @@ describe("drop folder, uploads, checklist and approval", () => {
     expect(saved.status).toBe(200);
     expect((await shotOf(id, "S01-01")).brief).toBe("My brief");
     expect((await shotOf(id, "S01-01")).finalId).toBeUndefined();
+  });
+
+  it("R22: Joel's sketch prompt edit is kept and is what ComfyUI draws; a too-long prompt is refused", async () => {
+    await setSettings(allMock);
+    const id = await projectWithAssets();
+    await assets(id, { action: "generate", code: "S01-01" });
+    const saved = await assets(id, { action: "save", edits: [{ code: "S01-01", sketchPrompt: "pilot's hand holding a ticket, close-up" }] });
+    expect(saved.status).toBe(200);
+    const shot = await shotOf(id, "S01-01");
+    expect(shot.sketchPrompt).toBe("pilot's hand holding a ticket, close-up");
+    expect(shot.brief).toContain("Mock brief"); // the brief is untouched
+    expect((await assets(id, { action: "save", edits: [{ code: "S01-01", sketchPrompt: "x".repeat(1001) }] })).status).toBe(400);
   });
 
   it("R10: refuses to approve while shots have no final file and names them, then approves", async () => {

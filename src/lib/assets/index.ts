@@ -42,35 +42,33 @@ async function drawSketch(projectId: string, code: string, text: string, signal?
 /** Writes the brief of one shot with the model chosen for the "brief" step. A failure keeps the earlier brief. */
 export async function writeBrief(projectId: string, code: string) {
   const result = await draftBrief(projectId, code);
-  updateShots(projectId, { [code]: (s) => ({ ...s, brief: result.data }) }, "ai", { model: result.model });
+  updateShots(projectId, { [code]: (s) => ({ ...s, brief: result.data.brief }) }, "ai", { model: result.model });
 }
 
-/** Draws a rough sketch of one shot (not for animated templates). A failure keeps the earlier sketch. */
+/** Draws a rough sketch of one shot from its sketch prompt (not for animated templates). A failure keeps the earlier sketch. */
 export async function makeSketch(projectId: string, code: string, signal?: AbortSignal) {
   const shot = findShot(projectId, code);
   if (shot.assetType === "animated-template") throw new Error(`Shot ${code} is an animated template: it has no sketch, render it instead.`);
-  const mediaId = await drawSketch(projectId, code, shot.brief || shot.visual, signal);
+  const mediaId = await drawSketch(projectId, code, shot.sketchPrompt.trim() || shot.visual, signal);
   updateShots(projectId, { [code]: (s) => ({ ...s, sketchId: mediaId }) });
 }
 
 /**
- * Brief, then sketch (brief only for animated templates). All or nothing: the new brief is saved
- * together with its sketch, so a failure at either step keeps the earlier brief and sketch.
+ * Drafts the brief and the sketch prompt of one shot (brief only for animated templates). No image is drawn:
+ * Joel reviews the prompt, then draws the sketch with makeSketch. A model failure keeps the earlier brief and prompt.
  */
-export async function generateSlot(projectId: string, code: string, signal?: AbortSignal) {
+export async function generateSlot(projectId: string, code: string) {
   const shot = findShot(projectId, code);
-  const result = await draftBrief(projectId, code);
-  if (shot.assetType === "animated-template") {
-    updateShots(projectId, { [code]: (s) => ({ ...s, brief: result.data }) }, "ai", { model: result.model });
-    return;
-  }
-  const mediaId = await drawSketch(projectId, code, result.data, signal);
-  updateShots(projectId, { [code]: (s) => ({ ...s, brief: result.data, sketchId: mediaId }) }, "ai", { model: result.model });
+  const { data, model } = await draftBrief(projectId, code);
+  const isTemplate = shot.assetType === "animated-template";
+  updateShots(projectId, { [code]: (s) => ({ ...s, brief: data.brief, ...(isTemplate ? {} : { sketchPrompt: data.sketchPrompt }) }) }, "ai", { model });
 }
 
-export const EditsSchema = z.array(z.object({ code: z.string(), brief: z.string().max(4000).optional(), template: TemplateSchema.nullable().optional() })).max(1200);
+export const EditsSchema = z.array(z.object({
+  code: z.string(), brief: z.string().max(4000).optional(), sketchPrompt: z.string().max(1000).optional(), template: TemplateSchema.nullable().optional(),
+})).max(1200);
 
-/** Joel's edits of briefs and template fields. Nothing else of a shot can be set from outside. */
+/** Joel's edits of briefs, sketch prompts and template fields. Nothing else of a shot can be set from outside. */
 export function editShots(projectId: string, edits: z.infer<typeof EditsSchema>) {
   const patches: Record<string, (s: AssetShot) => AssetShot> = {};
   for (const e of edits) {
@@ -78,6 +76,7 @@ export function editShots(projectId: string, edits: z.infer<typeof EditsSchema>)
     patches[e.code] = (s) => ({
       ...s,
       ...(e.brief !== undefined ? { brief: e.brief } : {}),
+      ...(e.sketchPrompt !== undefined ? { sketchPrompt: e.sketchPrompt } : {}),
       ...(e.template === null ? { template: undefined } : e.template ? { template: e.template } : {}),
     });
   }
@@ -127,4 +126,6 @@ export function assetsView(projectId: string) {
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Stop in "Generate all" and dropped requests must cancel the shot's ComfyUI job.
-// Impact     : makeSketch, generateSlot and drawSketch take an optional AbortSignal passed to makeSketchImage. Existing callers unchanged.
+//              Joel: generate drafts the brief and an editable sketch prompt only; "Draw sketch" (makeSketch) draws from that prompt.
+// Impact     : makeSketch and drawSketch take an optional AbortSignal. generateSlot no longer draws (no ComfyUI needed) and saves
+//              brief + sketchPrompt together. EditsSchema accepts sketchPrompt (max 1000).

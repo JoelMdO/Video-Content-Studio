@@ -4,15 +4,15 @@ import { MAX_FAILS_IN_A_ROW, runGenerateAll, shotsToGenerate } from "./useGenera
 
 const shot = (code: string, extra: Partial<AssetShot> = {}): AssetShot => ({
   code, sectionIndex: 0, shotIndex: 0, sectionTitle: "", visual: "v", onScreenText: "", durationSec: 3,
-  assetType: "generated-image", brief: "", ...extra,
+  assetType: "generated-image", brief: "", sketchPrompt: "", ...extra,
 });
 
 describe("Generate all", () => {
-  it("R19: picks only the shots that still need a brief or a sketch, in board order", () => {
+  it("R19: picks only the shots that still need a brief or a sketch prompt, in board order", () => {
     const shots = [
       shot("S01-01"), // nothing yet
-      shot("S01-02", { brief: "b", sketchId: "m1" }), // brief and sketch: skip
-      shot("S01-03", { brief: "b" }), // brief, no sketch
+      shot("S01-02", { brief: "b", sketchPrompt: "p" }), // brief and sketch prompt: skip (drawing is separate)
+      shot("S01-03", { brief: "b", sketchId: "m1" }), // brief and an old sketch, no prompt yet
       shot("S02-01", { assetType: "animated-template", brief: "b" }), // template with a brief: needs no sketch
       shot("S02-02", { assetType: "animated-template" }), // template without a brief
       shot("S02-03", { finalId: "f1" }), // finished: skip

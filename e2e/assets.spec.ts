@@ -29,20 +29,37 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   expect(total).toBeGreaterThanOrEqual(6);
   await expect(page.getByTestId("slot-S01-01")).toBeVisible();
 
-  // brief + sketch with the mock model and mock image; a sketch is not a final visual
+  // Generate drafts the brief and sketch prompt (no image); Joel edits the prompt and draws the sketch; a sketch is not a final visual
   const slot = page.getByTestId("slot-S01-01");
-  await slot.getByRole("button", { name: "Generate brief + sketch" }).click();
+  await slot.getByRole("button", { name: "Generate brief + sketch prompt" }).click();
   await expect(slot.getByLabel("Brief S01-01")).toHaveValue(/Mock brief for shot S01-01/);
+  const prompt = slot.getByLabel("Sketch prompt S01-01");
+  await expect(prompt).toHaveValue(/mock subject of shot S01-01/);
+  await expect(slot).toContainText("No visual yet");
+  await prompt.fill("pilot's hand holding a ticket, close-up");
+  await slot.getByRole("button", { name: "Draw sketch" }).click();
   await expect(slot.getByRole("img", { name: "S01-01 sketch" })).toBeVisible();
+  await expect(prompt).toHaveValue("pilot's hand holding a ticket, close-up"); // the edit was saved before drawing
+  await expect(slot.getByRole("button", { name: "Redraw sketch" })).toBeEnabled();
+
+  // the sketch opens large with zoom; Esc closes it
+  await slot.getByRole("button", { name: "Open S01-01 sketch large" }).click();
+  const viewer = page.getByTestId("image-viewer");
+  await expect(viewer.getByRole("img", { name: "S01-01 sketch" })).toBeVisible();
+  await viewer.getByRole("button", { name: "200%" }).click();
+  await expect(viewer.getByRole("button", { name: "200%" })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
   await expect(slot).toContainText("Sketch only");
   await expect(count).toHaveText(String(total));
 
-  // Generate all drafts every other shot, one at a time; a sketch is still not a final visual
+  // Generate all drafts every other shot's brief and sketch prompt, one at a time; nothing is a final visual yet
   const bar = page.getByTestId("generate-all");
   await bar.getByRole("button", { name: `Generate all (${total - 1} shots)` }).click();
   await expect(page.getByTestId("generate-all-summary")).toContainText(`Done: ${total - 1} of ${total - 1} shots generated`, { timeout: 60_000 });
   await expect(page.getByTestId("slot-S01-02").getByLabel("Brief S01-02")).toHaveValue(/Mock brief for shot S01-02/);
-  await expect(bar.getByRole("button", { name: "Every shot has a brief and sketch" })).toBeDisabled();
+  await expect(page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02")).toHaveValue(/mock subject of shot S01-02/);
+  await expect(bar.getByRole("button", { name: "Every shot has a brief and sketch prompt" })).toBeDisabled();
   await expect(count).toHaveText(String(total));
 
   // Joel copies files into the drop folder shown on the board; one matches a shot, one does not
