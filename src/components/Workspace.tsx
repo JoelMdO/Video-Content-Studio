@@ -2,9 +2,11 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { ALL_STEPS, LATER_PHASES, PHASE1_STEPS, PHASE2_STEPS, PHASE3_STEPS, type Assets, type StepKey } from "@/lib/pipeline";
+import { ALL_STEPS, LATER_PHASES, PHASE1_STEPS, PHASE2_STEPS, PHASE3_STEPS, PHASE4_STEPS, type Assets, type Exports, type StepKey, type Voiceover } from "@/lib/pipeline";
 import { StoryboardBoard } from "./StoryboardBoard";
 import { AssetsBoard } from "./AssetsBoard";
+import { VoiceoverBoard } from "./VoiceoverBoard";
+import { ExportPanel } from "./ExportPanel";
 import { ArticleEditor, BeatsEditor, HooksEditor, NarrativeEditor, ScriptEditor } from "./editors";
 
 type StepState = {
@@ -13,6 +15,9 @@ type StepState = {
 };
 type Project = { id: string; title: string; sourceUrl: string | null; language: string };
 type Steps = Partial<Record<StepKey, StepState>>;
+
+/** Steps with their own board: no "Save edits", their data changes through the board. */
+const BOARD_STEPS: StepKey[] = ["assets", "voiceover", "export"];
 
 export function Workspace() {
   const { id } = useParams<{ id: string }>();
@@ -35,7 +40,7 @@ export function Workspace() {
         setSteps(d.steps);
         // open the first step that is not approved yet
         const next = ALL_STEPS.find((x) => d.steps[x.key]?.status !== "approved");
-        setActive(next?.key || "assets");
+        setActive(next?.key || "export");
       })
       .catch((e) => !cancelled && setError(e.message));
     return () => { cancelled = true; };
@@ -104,7 +109,7 @@ export function Workspace() {
       case "hooks": return <HooksEditor {...props} />;
       case "script": return <ScriptEditor {...props} title={project?.title || "script"} />;
       case "storyboard": return <StoryboardBoard {...props} />;
-      case "assets": return null; // has its own board, rendered below
+      case "assets": case "voiceover": case "export": return null; // own boards, rendered below
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, draft, editKey, project?.title]);
@@ -118,6 +123,7 @@ export function Workspace() {
           { label: "Phase 1: Narrative", steps: PHASE1_STEPS },
           { label: "Phase 2: Visual planning", steps: PHASE2_STEPS },
           { label: "Phase 3: Visual assets", steps: PHASE3_STEPS },
+          { label: "Phase 4a: Postproduction", steps: PHASE4_STEPS },
         ].map((group) => (
           <div key={group.label}>
             <div className="label">{group.label}</div>
@@ -167,12 +173,12 @@ export function Workspace() {
                 {busy === "generate" ? `Generating… ${elapsed}s` : current ? "Regenerate" : "Generate with AI"}
               </button>
             )}
-            {current && active !== "assets" && (
+            {current && !BOARD_STEPS.includes(active) && (
               <button className="btn-secondary" disabled={!dirty || !!busy} onClick={() => act("save")}>
                 {busy === "save" ? "Saving…" : "Save edits"}
               </button>
             )}
-            {current && (current.status !== "approved" || dirty || current.stale) && (
+            {current && active !== "export" && (current.status !== "approved" || dirty || current.stale) && (
               <button className="btn-approve" disabled={!!busy || !unlocked} onClick={() => act("approve")}>Approve & continue</button>
             )}
             {current?.status === "approved" && !dirty && !current.stale && (
@@ -200,6 +206,10 @@ export function Workspace() {
           <div className="card text-sm text-stone-600">Approve the previous step to unlock this one.</div>
         ) : active === "assets" ? (
           <AssetsBoard projectId={id} data={current?.data as Assets | undefined} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
+        ) : active === "voiceover" ? (
+          <VoiceoverBoard projectId={id} data={current?.data as Voiceover | undefined} approved={current?.status === "approved"} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
+        ) : active === "export" ? (
+          <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} />
         ) : !current ? (
           <div className="card text-sm text-stone-600">
             {busy === "generate"
@@ -218,3 +228,9 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
   const cls = !status ? "border border-stone-400" : stale ? "bg-amber-500" : status === "approved" ? "bg-emerald-500" : "bg-sky-500";
   return <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${cls}`} />;
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Phase 4a: the Voiceover board and the DaVinci package step in a Phase 4a group.
+// Impact     : No "Save edits" on board steps; the package step has no Approve (it is exported).

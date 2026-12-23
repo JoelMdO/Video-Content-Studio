@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { VoiceSettings } from "./VoiceSettings";
 
 type Provider = "ollama" | "anthropic" | "mock";
 type Choice = { provider: Provider; model: string };
@@ -101,6 +102,13 @@ export function SettingsForm() {
         <button className="btn-primary" onClick={save}>Save settings</button>
         {msg && <span className="text-sm text-stone-600">{msg}</span>}
       </div>
+      <VoiceSettings />
     </div>
   );
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Phase 4a R2: the voice settings card at the end of Settings.
+// Impact     : Model settings unchanged; the voice card saves on its own.

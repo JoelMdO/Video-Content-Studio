@@ -305,6 +305,12 @@
       "purpose": "Where the voice engine listens",
       "example": "http://127.0.0.1:8189",
       "where": "optional in .env.local (this default is used when unset)"
+    },
+    {
+      "name": "VOICE_ENGINE_DIR",
+      "purpose": "Folder of the voice engine's own Python environment (.venv-mlx)",
+      "example": "~/Library/Application Support/content-studio/voice-engine",
+      "where": "optional in .env.local (this default is used when unset)"
     }
   ],
   "tasks": [
@@ -323,7 +329,7 @@
         "R8"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T3",
@@ -333,7 +339,7 @@
         "R14"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T4",
@@ -347,7 +353,7 @@
         "R9"
       ],
       "group": 3,
-      "done": false
+      "done": true
     },
     {
       "id": "T5",
@@ -356,7 +362,7 @@
         "R12"
       ],
       "group": 3,
-      "done": false
+      "done": true
     },
     {
       "id": "T6",
@@ -367,14 +373,14 @@
         "R13"
       ],
       "group": 4,
-      "done": false
+      "done": true
     },
     {
       "id": "T7",
       "title": "README and spec (Phase 2 and 3 marked done; Phase 4 split into 4a and 4b)",
       "delivers": [],
       "group": 4,
-      "done": false
+      "done": true
     }
   ],
   "test_plan": {
@@ -425,7 +431,83 @@
     "notes": "Approved with the defaults: Q1 1920x1080 at 30 fps; Q2 word-count captions for uploads now, Whisper later; Q3 0.3 s between sentences. A2 downloads allowed for T1."
   },
   "changes_after_approval": [],
-  "implementation": [],
+  "implementation": [
+    {
+      "path": "src/lib/pipeline.ts",
+      "component": "data",
+      "what": "voiceover and export step schemas; Phase 4a group; Phase 4b listed as soon"
+    },
+    {
+      "path": "src/lib/projects.ts",
+      "component": "gates",
+      "what": "voiceover needs approved assets, export needs approved voiceover; approval refuses silent sections (R8) and stamps fitted shot lengths (R9); export is never approved"
+    },
+    {
+      "path": "src/lib/assets/media.ts",
+      "component": "media",
+      "what": "audio kind, voice-take/voice-upload/voice-section roles, audio upload check (wav mp3 m4a aac flac, 500 MB)"
+    },
+    {
+      "path": "src/lib/process.ts",
+      "component": "launcher",
+      "what": "shared managed-process rules (one start, own pid only, SIGTERM then SIGKILL, minimal env); ComfyUI launcher moved onto it"
+    },
+    {
+      "path": "voice-engine/server.py",
+      "component": "voice engine",
+      "what": "stdlib HTTP server on 127.0.0.1: /health and /tts (chatterbox-mlx), loopback Host only, reference must be inside DATA_DIR, one take at a time"
+    },
+    {
+      "path": "src/lib/voice/engine.ts",
+      "component": "voice engine",
+      "what": "install (uv venv + pinned chatterbox-mlx), start, stop, status (R14)"
+    },
+    {
+      "path": "src/lib/voice/tts.ts",
+      "component": "voiceover",
+      "what": "one take per sentence; errors name the engine; refused without a voice reference; silent mock takes"
+    },
+    {
+      "path": "src/lib/voice/voiceover.ts",
+      "component": "voiceover",
+      "what": "start from the approved script (keeps unchanged takes), generate section, re-take, upload, clear upload, section mix (R3-R5, R7)"
+    },
+    {
+      "path": "src/lib/voice/audio.ts",
+      "component": "voiceover",
+      "what": "ffmpeg mix with 0.3 s gaps, loudnorm, 48 kHz 24-bit mono WAV; reference conversion"
+    },
+    {
+      "path": "src/lib/voice/sentences.ts, fit.ts, captions.ts",
+      "component": "voiceover",
+      "what": "sentence split, shot fitting in frames, SRT cues of 42 chars x 2 lines"
+    },
+    {
+      "path": "src/lib/voice/settings.ts",
+      "component": "settings",
+      "what": "voice reference (5-60 s) and style: expressiveness, pace, watermark (on by default)"
+    },
+    {
+      "path": "src/lib/export/fcpxml.ts, package.ts",
+      "component": "export",
+      "what": "FCPXML 1.10 1080p30 timeline, package folder, report of short videos, Show in Finder (R10, R11, R13)"
+    },
+    {
+      "path": "src/app/api/projects/[id]/voiceover/, export/; src/app/api/voice-engine/, voice/, voice/reference/",
+      "component": "routes",
+      "what": "voiceover actions and upload, export and reveal, engine install/start/stop (same-origin localhost), voice settings and reference"
+    },
+    {
+      "path": "src/components/VoiceoverBoard.tsx, VoiceEnginePanel.tsx, ExportPanel.tsx, VoiceSettings.tsx, Workspace.tsx, SettingsForm.tsx",
+      "component": "ui",
+      "what": "Voiceover board with generate all and Stop, engine panel (warns about ComfyUI memory), package step, voice card in Settings"
+    },
+    {
+      "path": "tests/voice.test.ts, tests/voiceover.int.test.ts, e2e/postproduction.spec.ts",
+      "component": "tests",
+      "what": "unit: sentences, fit, captions, FCPXML, engine view; integration: gates, takes and real ffmpeg mix, re-take, upload, engine errors against a fake engine, approval and fitting, export files, launcher with a fake venv; e2e journey"
+    }
+  ],
   "review": [],
   "timeline": [
     {
@@ -433,6 +515,24 @@
       "step": "Design brief",
       "start": "2026-12-23T07:00:00Z",
       "end": "2026-12-23T07:20:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "architecture approval",
+      "start": "2026-12-23T07:20:00Z",
+      "end": "2026-12-23T08:00:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "T1 trial (PyTorch, then MLX)",
+      "start": "2026-12-23T08:00:00Z",
+      "end": "2026-12-23T12:00:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "T2-T7 implementation and tests",
+      "start": "2026-12-23T12:00:00Z",
+      "end": "2026-12-23T20:10:00Z"
     }
   ],
   "design_revisions": [

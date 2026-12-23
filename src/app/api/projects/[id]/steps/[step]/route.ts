@@ -5,7 +5,7 @@ import type { StepKey } from "@/lib/pipeline";
 import type { PipelineAiStep } from "@/lib/settings";
 import { errorResponse } from "../../../../_util";
 
-const StepParam = z.enum(["article", "narrative", "beats", "hooks", "script", "storyboard", "assets"]);
+const StepParam = z.enum(["article", "narrative", "beats", "hooks", "script", "storyboard", "assets", "voiceover", "export"]);
 
 /** History of a step, newest first. */
 export async function GET(_req: Request, ctx: RouteContext<"/api/projects/[id]/steps/[step]">) {
@@ -29,6 +29,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
     if (step === "assets" && (body.action === "generate" || body.action === "save")) {
       throw new Error("Visual assets are changed from the assets board, not here.");
     }
+    if ((step === "voiceover" || step === "export") && (body.action === "generate" || body.action === "save")) {
+      throw new Error("The voiceover and the package are changed from their own boards, not here.");
+    }
     if (body.action === "generate") {
       if (step === "article") throw new Error("The article step is imported, not generated.");
       await runStep(id, step as PipelineAiStep);
@@ -44,3 +47,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
     return errorResponse(e);
   }
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Phase 4a: voiceover and export steps (approve and reopen here; their content changes on their own boards).
+// Impact     : StepParam accepts "voiceover" and "export"; generate and save are refused for them.

@@ -97,5 +97,7 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   await expect(page.getByTestId("checklist")).toContainText(`All ${total} shots have a final visual`);
 
   await page.getByRole("button", { name: "Approve & continue" }).click();
+  await expect(page.getByRole("heading", { name: "Voiceover" })).toBeVisible(); // approval moves on to Phase 4a
+  await page.getByRole("button", { name: "Visual assets", exact: true }).click();
   await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
 });
