@@ -10,7 +10,7 @@ import { durationOf, toReference } from "./audio";
 export const VoiceSettingsSchema = z.object({
   exaggeration: z.number().min(0).max(1).default(0.5), // how expressive the voice is
   cfgWeight: z.number().min(0).max(1).default(0.5), // lower is slower and more deliberate
-  watermark: z.boolean().default(true), // Resemble's inaudible Perth watermark (Joel: on by default)
+  watermark: z.boolean().default(true), // Resemble's inaudible Perth watermark: on by default (Joel confirmed 2026-12-23)
   referenceName: z.string().max(200).optional(),
   referenceSec: z.number().optional(),
 });
