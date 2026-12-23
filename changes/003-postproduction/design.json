@@ -248,7 +248,7 @@
   "externals": [
     {
       "name": "Chatterbox Multilingual (Resemble AI, MIT licence), local",
-      "use": "Text to speech in Joel's cloned voice, English and Spanish. Runs in the studio's voice engine on the M3 GPU (MPS) or, if that fails, the Apple-native chatterbox-mlx port. Model weights (about 2 to 3 GB) download once from Hugging Face on first start. Outputs carry Resemble's inaudible Perth watermark.",
+      "use": "Text to speech in Joel's cloned voice, English and Spanish, through chatterbox-mlx 1.3.3 (MIT; MLX port of Chatterbox Multilingual for Apple Silicon). Weights from Hugging Face ResembleAI/chatterbox (6 GB) and the meanflow vocoder from ResembleAI/chatterbox-turbo (2 GB), downloaded once. The Perth watermark (inaudible, lets detectors identify Chatterbox audio) is a setting, on by default.",
       "how_tests_reach_it": "AI_PROVIDER=mock: a silent WAV whose length follows the word count. The real engine is tried in the T1 trial and by hand."
     },
     {
@@ -294,7 +294,7 @@
       "why": "WAV, SRT and FCPXML are written with small hand-written code; audio work uses the installed ffmpeg."
     },
     {
-      "name": "Python 3.11 venv (via installed uv): chatterbox-tts or chatterbox-mlx",
+      "name": "Python 3.11 venv (via installed uv): chatterbox-mlx 1.3.3",
       "kind": "runtime (separate process)",
       "why": "The cloned voice named in the spec. Installed by the studio's Install button into ~/Library/Application Support/content-studio/voice-engine."
     }
@@ -313,7 +313,7 @@
       "title": "Trial: Chatterbox Multilingual on the M3 (MPS, else MLX): clone a voice, one English and one Spanish sentence, time and memory. Report to Joel before T3.",
       "delivers": [],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T2",
@@ -435,6 +435,12 @@
       "end": "2026-12-23T07:20:00Z"
     }
   ],
-  "design_revisions": [],
+  "design_revisions": [
+    {
+      "at": "2026-12-23",
+      "by": "Joel",
+      "what": "T1 trial result: Chatterbox Multilingual on PyTorch runs on the M3 but about 7x (CPU) to 11x (MPS) slower than real time. The MLX port chatterbox-mlx 1.3.3 (MIT) runs about 1.6x faster than real time after warm-up, 3.5 GB peak memory. Joel chose chatterbox-mlx. Engine venv: ~/Library/Application Support/content-studio/voice-engine/.venv-mlx (Python 3.11). Mac fixes built in: setuptools<81 for Perth, PYTORCH_ENABLE_MPS_FALLBACK=1. The Perth watermark is a voice setting (on by default, as upstream; pending Joel's final word)."
+    }
+  ],
   "review_security_checks": []
 }
