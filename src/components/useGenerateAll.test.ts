@@ -44,4 +44,15 @@ describe("Generate all", () => {
     expect(tried).toEqual(["A"]);
     expect(result).toMatchObject({ done: 1, stoppedEarly: false });
   });
+
+  it("R15: Stop during a shot cancels it without counting a failure and starts no other shot", async () => {
+    let stop = false;
+    const tried: string[] = [];
+    const result = await runGenerateAll(["A", "B", "C"], {
+      generate: async (c) => { tried.push(c); if (c === "B") { stop = true; throw new Error("Stopped: the sketch was cancelled."); } },
+      shouldStop: () => stop,
+    });
+    expect(tried).toEqual(["A", "B"]);
+    expect(result).toMatchObject({ done: 1, failed: [], stoppedEarly: false });
+  });
 });

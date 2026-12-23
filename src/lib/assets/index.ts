@@ -30,9 +30,9 @@ async function draftBrief(projectId: string, code: string) {
 }
 
 /** Draws a sketch and records it; returns the media id (not yet linked to the shot). */
-async function drawSketch(projectId: string, code: string, text: string) {
+async function drawSketch(projectId: string, code: string, text: string, signal?: AbortSignal) {
   const prompt = text.slice(0, 1500);
-  const image = await makeSketchImage(prompt);
+  const image = await makeSketchImage(prompt, signal);
   return storeBuffer(
     { projectId, role: "sketch", ref: code, source: "ai", ext: image.mime === "image/jpeg" ? ".jpg" : ".png", model: image.model, prompt },
     image.data, image.mime, "image",
@@ -46,10 +46,10 @@ export async function writeBrief(projectId: string, code: string) {
 }
 
 /** Draws a rough sketch of one shot (not for animated templates). A failure keeps the earlier sketch. */
-export async function makeSketch(projectId: string, code: string) {
+export async function makeSketch(projectId: string, code: string, signal?: AbortSignal) {
   const shot = findShot(projectId, code);
   if (shot.assetType === "animated-template") throw new Error(`Shot ${code} is an animated template: it has no sketch, render it instead.`);
-  const mediaId = await drawSketch(projectId, code, shot.brief || shot.visual);
+  const mediaId = await drawSketch(projectId, code, shot.brief || shot.visual, signal);
   updateShots(projectId, { [code]: (s) => ({ ...s, sketchId: mediaId }) });
 }
 
@@ -57,14 +57,14 @@ export async function makeSketch(projectId: string, code: string) {
  * Brief, then sketch (brief only for animated templates). All or nothing: the new brief is saved
  * together with its sketch, so a failure at either step keeps the earlier brief and sketch.
  */
-export async function generateSlot(projectId: string, code: string) {
+export async function generateSlot(projectId: string, code: string, signal?: AbortSignal) {
   const shot = findShot(projectId, code);
   const result = await draftBrief(projectId, code);
   if (shot.assetType === "animated-template") {
     updateShots(projectId, { [code]: (s) => ({ ...s, brief: result.data }) }, "ai", { model: result.model });
     return;
   }
-  const mediaId = await drawSketch(projectId, code, result.data);
+  const mediaId = await drawSketch(projectId, code, result.data, signal);
   updateShots(projectId, { [code]: (s) => ({ ...s, brief: result.data, sketchId: mediaId }) }, "ai", { model: result.model });
 }
 
@@ -122,3 +122,9 @@ export function assetsView(projectId: string) {
     media: Object.fromEntries(rows.filter((r) => r.projectId === projectId).map((r) => [r.id, { kind: r.kind }])),
   };
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Stop in "Generate all" and dropped requests must cancel the shot's ComfyUI job.
+// Impact     : makeSketch, generateSlot and drawSketch take an optional AbortSignal passed to makeSketchImage. Existing callers unchanged.

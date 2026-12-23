@@ -5,6 +5,7 @@ import { TEMPLATES, TEMPLATE_NAMES, defaultFields, type TemplateName } from "@/r
 import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
 import { shotsToGenerate, useGenerateAll } from "./useGenerateAll";
 import { GenerateAllBar } from "./GenerateAllBar";
+import { ComfyPanel } from "./ComfyPanel";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
 type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video" }>; visuals: Record<string, { source: "final" | "render"; mediaId: string } | null> };
@@ -21,6 +22,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const [briefs, setBriefs] = useState<Record<string, string>>({});
   const [templates, setTemplates] = useState<Record<string, { name: string; fields: Record<string, string> }>>({});
   const [elapsed, setElapsed] = useState(0);
+  const [comfyReady, setComfyReady] = useState(false);
   const onStepsRef = useRef(onSteps);
   useEffect(() => { onStepsRef.current = onSteps; });
 
@@ -68,14 +70,15 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
     }
   }
 
-  const generateOne = useCallback(async (code: string) => {
+  const generateOne = useCallback(async (code: string, signal: AbortSignal) => {
     try {
-      await post({ action: "generate", code });
+      const d = await api<View>(`/api/projects/${projectId}/assets`, { method: "POST", json: { action: "generate", code }, signal });
+      apply(d);
     } catch (e) {
       await post({ action: "scan" }).catch(() => {}); // show the real state after a failed shot
       throw e;
     }
-  }, [post]);
+  }, [projectId, apply, post]);
   const markShot = useCallback((code: string) => setBusy(code ? `generate:${code}` : ""), []);
   const all = useGenerateAll(generateOne, markShot);
 
@@ -157,10 +160,12 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
       )}
       {error && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
 
+      <ComfyPanel onReady={setComfyReady} locked={all.state.running} />
       <GenerateAllBar
         todo={shotsToGenerate(data.shots)}
         state={all.state}
-        disabled={!!busy || !!view?.approved}
+        disabled={!!busy || !!view?.approved || !comfyReady}
+        hint={comfyReady ? undefined : "Start ComfyUI above first: every sketch needs it."}
         onStart={(codes) => { setError(""); all.start(codes); }}
         onStop={all.stop}
         onDismiss={all.dismiss}
@@ -267,5 +272,6 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 // CHANGE LOG
 // Changed by : Claude
 // Date       : 2026-12-23
-// Reason     : Added "Generate all" (GenerateAllBar + useGenerateAll) above the shot grid.
-// Impact     : Uses the existing per-shot "generate" action; per-shot buttons are disabled while it runs. No server change.
+// Reason     : Added "Generate all" (GenerateAllBar + useGenerateAll) above the shot grid, and the ComfyUI panel (start/stop) above it.
+// Impact     : Uses the existing per-shot "generate" action with an AbortSignal (Stop cancels the shot); per-shot buttons are disabled
+//              while it runs; "Generate all" waits until ComfyUI is running with the model (always ready when images are mocked).

@@ -24,11 +24,11 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
     const body = Action.parse(await req.json());
     if (body.action === "start") startAssets(id);
     else if (body.action === "brief") await writeBrief(id, body.code);
-    else if (body.action === "sketch") await makeSketch(id, body.code);
+    else if (body.action === "sketch") await makeSketch(id, body.code, req.signal);
     else if (body.action === "render") await renderTemplate(id, body.code, body.template);
     else if (body.action === "scan") scanDrop(id);
     else if (body.action === "save") editShots(id, body.edits);
-    else if (body.action === "generate") await generateSlot(id, body.code);
+    else if (body.action === "generate") await generateSlot(id, body.code, req.signal); // Stop in the board drops the request: the ComfyUI job is cancelled
     else if (body.action === "approve") setStepStatus(id, "assets", "approved");
     else setStepStatus(id, "assets", "draft");
     return Response.json(assetsView(id));
@@ -36,3 +36,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
     return errorResponse(e);
   }
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Pass the request's abort signal to sketch and generate so a dropped request cancels its ComfyUI job.
+// Impact     : No change to the actions or their responses.

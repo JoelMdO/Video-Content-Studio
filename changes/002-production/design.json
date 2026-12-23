@@ -83,6 +83,30 @@
       "text": "When a media file is requested, the system shall serve it only if it is recorded for that project and its resolved path is inside that project's folder.",
       "risk": "high",
       "tests": "1 integration (tests/media.int.test.ts, R13 test, plus the F11 404 case)"
+    },
+    {
+      "id": "R14",
+      "text": "The system shall draw shot sketches at 1024x576 with 15 sampling steps.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R15",
+      "text": "If Joel stops a shot's sketch or the sketch runs longer than 15 minutes, then the system shall cancel that job in ComfyUI and keep the shot's earlier brief and sketch.",
+      "risk": "medium",
+      "tests": "1 integration + 1 unit"
+    },
+    {
+      "id": "R16",
+      "text": "While ComfyUI is not running on this Mac, the assets board shall offer a button that starts it with its own Python, and Generate all shall wait until ComfyUI runs with the model.",
+      "risk": "high",
+      "tests": "2 integration"
+    },
+    {
+      "id": "R17",
+      "text": "When Joel stops ComfyUI from the studio, the system shall stop only a ComfyUI process that the studio started.",
+      "risk": "high",
+      "tests": "1 integration"
     }
   ],
   "architecture": {
@@ -170,6 +194,13 @@
         "path": "existing router",
         "layer": "external",
         "status": "existing"
+      },
+      {
+        "id": "comfy_launcher",
+        "name": "ComfyUI launcher: status, start, stop (GET/POST /api/comfy) + ComfyPanel on the board",
+        "path": "src/lib/assets/comfyLauncher.ts, src/app/api/comfy/route.ts, src/components/ComfyPanel.tsx",
+        "layer": "service",
+        "status": "new"
       }
     ],
     "edges": [
@@ -281,7 +312,8 @@
     "Media are served only by id, only for their own project, and only from inside that project's folder (resolved path checked).",
     "Drop folder: only files whose name starts with a valid shot code of this project are picked up; others are left alone and listed as 'not matched'.",
     "A failed brief, sketch or render never deletes or replaces an earlier one.",
-    "Calls to ComfyUI go only to the configured local URL, with a time limit."
+    "Calls to ComfyUI go only to the configured local URL, with a time limit.",
+    "Start ComfyUI runs one fixed command (the install's .venv python + main.py, loopback only, port from COMFYUI_URL); nothing from a request reaches it; POST /api/comfy is same-origin only; Stop kills only the pid the studio started (pid file + main.py check)."
   ],
   "risks": [
     {
@@ -324,6 +356,12 @@
       "name": "COMFYUI_CHECKPOINT",
       "purpose": "Image model file name ComfyUI uses for sketches",
       "example": "sd_xl_base_1.0.safetensors",
+      "where": "optional in .env.local (this default is used when unset)"
+    },
+    {
+      "name": "COMFYUI_DIR",
+      "purpose": "ComfyUI folder (holds main.py and .venv) that Start ComfyUI runs",
+      "example": "~/ComfyUI-Installs/Comfy/ComfyUI",
       "where": "optional in .env.local (this default is used when unset)"
     }
   ],
@@ -404,6 +442,26 @@
       "delivers": [],
       "group": 2,
       "done": true
+    },
+    {
+      "id": "T9",
+      "title": "Sketch size/steps, 15-minute wait, cancel ComfyUI job on timeout or Stop",
+      "delivers": [
+        "R14",
+        "R15"
+      ],
+      "group": 3,
+      "done": true
+    },
+    {
+      "id": "T10",
+      "title": "ComfyUI launcher (lib, route, panel) and README",
+      "delivers": [
+        "R16",
+        "R17"
+      ],
+      "group": 3,
+      "done": true
     }
   ],
   "test_plan": {
@@ -453,6 +511,18 @@
     {
       "what": "'Generate all' on the Assets board: runs the existing per-shot generate action over every shot that still needs a brief or sketch, one at a time, with progress, Stop, and a stop after 2 failures in a row",
       "why": "Joel asked for it (46 shots meant 46 clicks). UI only, inside the approved assets_ui component; no server change.",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Sketches fit a 16 GB Mac: 1024x576 at 15 steps (was 1344x768 at 25), wait up to 15 minutes (was 5), and cancel the app's own ComfyUI job on timeout or Stop (Stop is now immediate)",
+      "why": "The first real run took 11 minutes per image, swapped 14.7 GB, broke the Mac's audio, and timed-out jobs kept running in ComfyUI",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Start/Stop ComfyUI button on the Assets board (new route /api/comfy, new env var COMFYUI_DIR, optional with default)",
+      "why": "Joel: the user shall not run scripts to start ComfyUI",
       "approved_by": "Joel",
       "approved_at": "2026-12-23"
     }
@@ -767,6 +837,36 @@
       "path": "src/components/AssetsBoard.tsx",
       "component": "assets_ui",
       "what": "Shows the Generate all bar above the shot grid"
+    },
+    {
+      "path": "src/lib/assets/comfy.ts",
+      "component": "production_lib",
+      "what": "1024x576/15-step workflow, 15-minute wait, AbortSignal, cancelComfyJob"
+    },
+    {
+      "path": "src/lib/assets/comfyLauncher.ts",
+      "component": "comfy_launcher",
+      "what": "status, start (fixed detached command), stop (own pid only)"
+    },
+    {
+      "path": "src/app/api/comfy/route.ts",
+      "component": "comfy_launcher",
+      "what": "GET status, POST start/stop, same-origin check"
+    },
+    {
+      "path": "src/components/ComfyPanel.tsx",
+      "component": "comfy_launcher",
+      "what": "Start/Stop ComfyUI panel on the Assets board"
+    },
+    {
+      "path": "src/components/useGenerateAll.ts",
+      "component": "assets_ui",
+      "what": "Stop aborts the shot in progress; not counted as a failure"
+    },
+    {
+      "path": "tests/comfy.int.test.ts",
+      "component": "comfy_launcher",
+      "what": "R14-R17 tests with a fake ComfyUI server and a fake install folder"
     }
   ],
   "review": [
@@ -1018,6 +1118,12 @@
       "step": "Generate all (builder unavailable in this session)",
       "start": "2026-12-23T00:00:00Z",
       "end": "2026-12-23T00:30:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Sketch fit for 16 GB + Start ComfyUI button (builder unavailable in this session)",
+      "start": "2026-12-23T05:20:00Z",
+      "end": "2026-12-23T05:35:00Z"
     }
   ],
   "design_revisions": [

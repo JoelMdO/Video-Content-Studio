@@ -44,6 +44,7 @@ export async function runGenerateAll(codes: string[], hooks: RunHooks) {
       await hooks.generate(code);
       inARow = 0;
     } catch (e) {
+      if (hooks.shouldStop()) break; // Stop cancelled this shot: not a failure
       failed.push({ code, error: (e as Error).message });
       inARow++;
     }
@@ -54,10 +55,14 @@ export async function runGenerateAll(codes: string[], hooks: RunHooks) {
   return { done, failed, stoppedEarly: false };
 }
 
-/** Runs the existing per-shot "generate" action over every shot that needs it, with progress and a Stop. */
-export function useGenerateAll(generate: (code: string) => Promise<unknown>, onShot: (code: string) => void) {
+/**
+ * Runs the existing per-shot "generate" action over every shot that needs it, with progress and a Stop.
+ * Stop aborts the shot in progress: the server sees the dropped request and cancels its ComfyUI job.
+ */
+export function useGenerateAll(generate: (code: string, signal: AbortSignal) => Promise<unknown>, onShot: (code: string) => void) {
   const [state, setState] = useState<GenerateAllState>(IDLE);
   const stopRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const start = useCallback(async (codes: string[]) => {
     if (codes.length === 0) return;
@@ -65,7 +70,10 @@ export function useGenerateAll(generate: (code: string) => Promise<unknown>, onS
     setState({ ...IDLE, running: true, total: codes.length });
     console.log("[generateAll] start shots=%d", codes.length);
     const result = await runGenerateAll(codes, {
-      generate,
+      generate: (code) => {
+        abortRef.current = new AbortController();
+        return generate(code, abortRef.current.signal);
+      },
       shouldStop: () => stopRef.current,
       onStart: (code) => { onShot(code); setState((s) => ({ ...s, current: code })); },
       onDone: (done, failed) => setState((s) => ({ ...s, done, failed })),
@@ -77,6 +85,8 @@ export function useGenerateAll(generate: (code: string) => Promise<unknown>, onS
 
   const stop = useCallback(() => {
     stopRef.current = true;
+    abortRef.current?.abort();
+    console.log("[generateAll] stop requested");
     setState((s) => ({ ...s, stopping: true }));
   }, []);
 
@@ -89,4 +99,5 @@ export function useGenerateAll(generate: (code: string) => Promise<unknown>, onS
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : "Generate all" for the Assets board: drafts the brief and sketch of every shot that needs one, in order.
-// Impact     : New client hook and loop (runGenerateAll); calls the existing "generate" action of POST /api/projects/[id]/assets. No server change.
+//              Stop now aborts the shot in progress (its ComfyUI job is cancelled server-side) and is not counted as a failure.
+// Impact     : Client hook and loop (runGenerateAll); calls the "generate" action of POST /api/projects/[id]/assets with an AbortSignal.
