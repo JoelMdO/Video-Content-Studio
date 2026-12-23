@@ -430,7 +430,20 @@
     "at": "2026-12-23",
     "notes": "Approved with the defaults: Q1 1920x1080 at 30 fps; Q2 word-count captions for uploads now, Whisper later; Q3 0.3 s between sentences. A2 downloads allowed for T1."
   },
-  "changes_after_approval": [],
+  "changes_after_approval": [
+    {
+      "what": "Voice reference stored as one file DATA_DIR/voice/reference.wav (24 kHz mono, 5-60 s) instead of a 'voice-ref' media row; voice settings are {exaggeration, cfgWeight, watermark (default on), referenceName, referenceSec}. New routes: GET/PUT /api/voice, GET/POST /api/voice/reference, POST /api/projects/[id]/voiceover/upload (streamed upload, instead of an action of /voiceover); voiceover actions clear-upload and unapprove. Takes are refused without a reference.",
+      "why": "Reviewer F50: one reference per studio (not per project) is simpler; uploads must stream; the watermark needed a setting.",
+      "approved_by": null,
+      "approved_at": null
+    },
+    {
+      "what": "R12 rewritten: 'The system shall split captions into cues of at most 2 lines of at most 42 characters, timed from each sentence take, or by word count where a section uses an uploaded recording.'",
+      "why": "Reviewer F58: matches Q2 as approved (uploads spread by word count until Whisper).",
+      "approved_by": null,
+      "approved_at": null
+    }
+  ],
   "implementation": [
     {
       "path": "src/lib/pipeline.ts",
@@ -508,7 +521,79 @@
       "what": "unit: sentences, fit, captions, FCPXML, engine view; integration: gates, takes and real ffmpeg mix, re-take, upload, engine errors against a fake engine, approval and fitting, export files, launcher with a fake venv; e2e journey"
     }
   ],
-  "review": [],
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-23",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F50",
+        "severity": "blocker",
+        "summary": "Routes and voice settings shape not in the design; changes_after_approval empty",
+        "status": "waiting for Joel's approval (changes_after_approval)"
+      },
+      {
+        "id": "F51",
+        "severity": "major",
+        "summary": "Export and voiceover approval ran on stale or unapproved inputs",
+        "status": "fixed: export also needs approved assets and refuses a voiceover made before the assets were re-approved; Rebuild and approval need the approved script, sentence for sentence; tests added"
+      },
+      {
+        "id": "F52",
+        "severity": "major",
+        "summary": "Voice reference and settings reachable from the LAN and other sites",
+        "status": "fixed: voice reference served only to a loopback Host; reference, voice settings and section uploads only from the studio's own page; tests added"
+      },
+      {
+        "id": "F53",
+        "severity": "minor",
+        "summary": "Audio uploads streamed against the 2 GB limit",
+        "status": "fixed: storeStream takes the limit: 500 MB counted while streaming audio"
+      },
+      {
+        "id": "F54",
+        "severity": "minor",
+        "summary": "Engine accepted cross-site simple POSTs",
+        "status": "fixed: engine /tts accepts only application/json (a web page would need a preflight the server never answers)"
+      },
+      {
+        "id": "F55",
+        "severity": "minor",
+        "summary": "Caption section starts not on the timeline's frames",
+        "status": "fixed: captions start each section at its frame start on the timeline"
+      },
+      {
+        "id": "F56",
+        "severity": "minor",
+        "summary": "FCPXML stills, audio length, video formats",
+        "status": "partly fixed: audio clip length rounded down to whole frames (never longer than the WAV); stills and non-1080p30 videos left for the A3 import check"
+      },
+      {
+        "id": "F57",
+        "severity": "minor",
+        "summary": "Requirement test gaps",
+        "status": "fixed: tests added: export after assets reopened/re-approved, foreign pid never stopped, 61 s reference refused, sentence players in e2e"
+      },
+      {
+        "id": "F58",
+        "severity": "minor",
+        "summary": "R12 wording vs approved upload captions",
+        "status": "waiting for Joel's approval (changes_after_approval)"
+      },
+      {
+        "id": "F59",
+        "severity": "nit",
+        "summary": "Save error could hide the engine error",
+        "status": "fixed: the engine error is rethrown even when saving the partial takes fails"
+      },
+      {
+        "id": "F60",
+        "severity": "nit",
+        "summary": "Replaced takes and mixes stay on disk",
+        "status": "follow-up for Phase 4b (cleanup of unreferenced audio)"
+      }
+    ]
+  },
   "timeline": [
     {
       "agent": "lead",
@@ -533,6 +618,18 @@
       "step": "T2-T7 implementation and tests",
       "start": "2026-12-23T12:00:00Z",
       "end": "2026-12-23T20:10:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "review",
+      "start": "2026-12-23T20:15:00Z",
+      "end": "2026-12-23T20:21:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "review fixes F51-F59",
+      "start": "2026-12-23T20:25:00Z",
+      "end": "2026-12-23T21:10:00Z"
     }
   ],
   "design_revisions": [

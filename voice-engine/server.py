@@ -99,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(403, {"error": "loopback only"})
         if self.path != "/tts":
             return self.send_json(404, {"error": "not found"})
+        # a JSON content type makes any web page's request need a preflight, which this server never answers
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            return self.send_json(415, {"error": "send application/json"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > 64 * 1024:
@@ -170,3 +173,4 @@ if __name__ == "__main__":
 # Date       : 2026-12-23
 # Reason     : Phase 4a voice engine: Joel's cloned voice through chatterbox-mlx (chosen after the T1 trial).
 # Impact     : New file, run only by the studio's launcher in its own Python 3.11 venv.
+#              Review F54: /tts accepts only application/json, so no web page can post to it without a preflight.

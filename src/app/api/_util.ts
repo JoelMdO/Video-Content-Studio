@@ -22,8 +22,18 @@ export function fromStudioOnThisMac(req: Request) {
   }
 }
 
+/** The request reached the studio by a loopback name (not from another machine on the network, not by DNS rebinding). */
+export function onThisMac(req: Request) {
+  const host = req.headers.get("host") ?? new URL(req.url).host;
+  try {
+    return LOOPBACK.has(new URL(`http://${host}`).hostname);
+  } catch {
+    return false;
+  }
+}
+
 // CHANGE LOG
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : fromStudioOnThisMac moved here from the ComfyUI route, shared with the voice engine and export routes.
-// Impact     : Same check; the ComfyUI route imports it.
+// Impact     : Same check; the ComfyUI route imports it. Review F52: onThisMac (loopback Host) for reads of the voice sample.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,8 +13,9 @@ import { GET as refGet, POST as refPost } from "@/app/api/voice/reference/route"
 import { GET as engineGet, POST as enginePost } from "@/app/api/voice-engine/route";
 import { POST as voUpload } from "@/app/api/projects/[id]/voiceover/upload/route";
 import { voicePidFile } from "@/lib/voice/engine";
-import { exportAction, history, projectWithApprovedAssets, projectWithAssets, step, voiceover } from "./helpers";
+import { assets, exportAction, history, projectWithApprovedAssets, projectWithAssets, step, voiceover } from "./helpers";
 
+const STUDIO = { origin: "http://localhost:3000", host: "localhost:3000" };
 const FFMPEG = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((f) => fs.existsSync(f)) ?? "ffmpeg";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vo-test-"));
 
@@ -37,16 +38,16 @@ const vo = async (id: string) => (await history(id, "voiceover"))[0].data;
 const mediaRow = (mediaId: string) => db.select().from(schema.media).all().find((m) => m.id === mediaId)!;
 const fileOf = (id: string, mediaId: string) => path.join(projectDir(id), mediaRow(mediaId).path);
 
-async function uploadSection(id: string, section: number, file: string, type = "audio/wav") {
+async function uploadSection(id: string, section: number, file: string, type = "audio/wav", headers: Record<string, string> = STUDIO) {
   const res = await voUpload(
-    new Request(`http://test/api?section=${section}&name=${encodeURIComponent(path.basename(file))}`, { method: "POST", headers: { "content-type": type }, body: fs.readFileSync(file) }),
+    new Request(`http://localhost:3000/api?section=${section}&name=${encodeURIComponent(path.basename(file))}`, { method: "POST", headers: { "content-type": type, ...headers }, body: fs.readFileSync(file) }),
     { params: Promise.resolve({ id }) } as never,
   );
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-async function setRef(file: string) {
-  const res = await refPost(new Request(`http://test/api?name=${encodeURIComponent(path.basename(file))}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: fs.readFileSync(file) }));
+async function setRef(file: string, headers: Record<string, string> = STUDIO) {
+  const res = await refPost(new Request(`http://localhost:3000/api?name=${encodeURIComponent(path.basename(file))}`, { method: "POST", headers: { "content-type": "audio/wav", ...headers }, body: fs.readFileSync(file) }));
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
@@ -70,7 +71,7 @@ describe("voiceover gates (R1, R8)", () => {
     expect((await uploadSection(id, 0, fixture("gate.wav", 1))).json.error).toContain("Approve the visual assets first");
     expect((await step(id, "voiceover", { action: "generate" })).status).toBe(400);
     expect(await history(id, "voiceover")).toHaveLength(0);
-    expect((await exportAction(id, "export")).json.error).toContain("Approve the voiceover first");
+    expect((await exportAction(id, "export")).json.error).toContain("Approve the visual assets first");
   });
 
   it("R8: refuses approval while a section has no audio and names it", async () => {
@@ -82,6 +83,37 @@ describe("voiceover gates (R1, R8)", () => {
     const sections = (await vo(id)).sections as { index: number; title: string }[];
     expect(r.json.error).not.toContain(`1. ${sections[0].title}`);
     for (const s of sections.slice(1)) expect(r.json.error).toContain(`${s.index + 1}. ${s.title}`);
+  });
+});
+
+describe("stale inputs (F51)", () => {
+  it("R1: export is refused while the assets are reopened, and after they were approved again until the voiceover is re-approved", async () => {
+    const id = await projectWithApprovedAssets();
+    await spoken(id);
+    expect((await voiceover(id, { action: "approve" })).status).toBe(200);
+    expect((await assets(id, { action: "unapprove" })).status).toBe(200);
+    expect((await exportAction(id, "export")).json.error).toContain("Approve the visual assets first");
+    expect((await assets(id, { action: "approve" })).status).toBe(200);
+    expect((await exportAction(id, "export")).json.error).toContain("reopen the voiceover and approve it again");
+    await voiceover(id, { action: "unapprove" });
+    expect((await voiceover(id, { action: "approve" })).status).toBe(200);
+    expect((await exportAction(id, "export")).status).toBe(200);
+  });
+
+  it("the voiceover is built and approved only from the approved script, sentence for sentence", async () => {
+    const id = await projectWithApprovedAssets();
+    await spoken(id);
+    // the stored sentences no longer match the script: approval names the section
+    const { saveStep } = await import("@/lib/projects");
+    const data = await vo(id);
+    data.sections[0].sentences[0].text = "A sentence the script never had.";
+    saveStep(id, "voiceover", data, "edit");
+    const refused = await voiceover(id, { action: "approve" });
+    expect(refused.status).toBe(400);
+    expect(refused.json.error).toContain("the script changed since this voiceover was built (1. ");
+    // a reopened script: nothing is rebuilt or approved from it
+    await step(id, "script", { action: "unapprove" });
+    expect((await voiceover(id, { action: "start" })).json.error).toContain("Approve the script first");
   });
 });
 
@@ -177,9 +209,27 @@ describe("voice engine errors (R2, R7)", () => {
     const ok = await setRef(fixture("me.wav", 6));
     expect(ok.status, ok.json.error).toBe(200);
     expect(ok.json.voice).toMatchObject({ referenceName: "me.wav", referenceSec: 6 });
-    const play = await refGet();
+    const long = await setRef(fixture("long.wav", 61));
+    expect(long.status).toBe(400);
+    expect(long.json.error).toContain("is 61.0 s");
+    const play = await refGet(new Request("http://localhost:3000/api/voice/reference", { headers: { host: "localhost:3000" } }));
     expect(play.status).toBe(200);
     expect(play.headers.get("content-type")).toBe("audio/wav");
+  });
+
+  it("F52: the voice sample is served only to this Mac and changed only from the studio's page", async () => {
+    expect((await setRef(fixture("me2.wav", 6))).status).toBe(200);
+    const lan = await refGet(new Request("http://192.168.1.20:3000/api/voice/reference", { headers: { host: "192.168.1.20:3000" } }));
+    expect(lan.status).toBe(403);
+    expect((await setRef(fixture("other.wav", 6), { origin: "https://evil.example", host: "localhost:3000" })).status).toBe(403);
+    expect((await setRef(fixture("other2.wav", 6), { host: "localhost:3000" })).status).toBe(403); // no Origin
+    const { PUT } = await import("@/app/api/voice/route");
+    const put = (headers: Record<string, string>) => PUT(new Request("http://localhost:3000/api/voice", { method: "PUT", headers: { "content-type": "text/plain", ...headers }, body: JSON.stringify({ exaggeration: 0.5, cfgWeight: 0.5, watermark: true }) }));
+    expect((await put({ origin: "https://evil.example", host: "localhost:3000" })).status).toBe(403);
+    expect((await put(STUDIO)).status).toBe(200);
+    const id = await projectWithApprovedAssets();
+    await voiceover(id, { action: "start" });
+    expect((await uploadSection(id, 0, fixture("x.wav", 1), "audio/wav", { origin: "https://evil.example", host: "localhost:3000" })).status).toBe(403);
   });
 
   it("R7: when the engine fails, earlier takes are kept and the error names the voice engine", async () => {
@@ -322,5 +372,21 @@ describe("voice engine launcher (R14)", () => {
     const stopped = await (await engine({ action: "stop" })).json();
     expect(stopped.startedByApp).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  it("never stops a program the studio did not start, even when the pid file names it", async () => {
+    process.env.AI_PROVIDER = "ollama";
+    process.env.VOICE_ENGINE_URL = "http://127.0.0.1:9";
+    const other = spawn("/bin/sleep", ["30"], { detached: true, stdio: "ignore" });
+    try {
+      fs.writeFileSync(voicePidFile(), JSON.stringify({ pid: other.pid, startedAt: Date.now(), python: "/x/.venv-mlx/bin/python", script: "/x/voice-engine/server.py" }));
+      const res = await engine({ action: "stop" });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain("was not started from the studio");
+      expect(() => process.kill(other.pid!, 0)).not.toThrow();
+    } finally {
+      other.kill("SIGKILL");
+      fs.rmSync(voicePidFile(), { force: true });
+    }
   });
 });

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { STEP_SCHEMAS, type VoiceSection, type Voiceover } from "../pipeline";
 import { getProject, getStep, getSteps, requireApprovedAssets, saveStep } from "../projects";
-import { getMedia, mediaFolder, newMediaName, resolveMediaPath, storeBuffer, storeExisting, storeStream, validateAudioUpload } from "../assets/media";
+import { MAX_AUDIO_BYTES, getMedia, mediaFolder, newMediaName, resolveMediaPath, storeBuffer, storeExisting, storeStream, validateAudioUpload } from "../assets/media";
 import { durationOf, mixSection, normaliseRecording } from "./audio";
 import { splitSentences } from "./sentences";
 import { speak } from "./tts";
@@ -42,7 +42,9 @@ function updateSection(projectId: string, index: number, patch: (s: VoiceSection
 export function startVoiceover(projectId: string) {
   requireApprovedAssets(projectId);
   const project = getProject(projectId)!;
-  const script = STEP_SCHEMAS.script.parse(getSteps(projectId).script!.data);
+  const scriptStep = getSteps(projectId).script;
+  if (scriptStep?.status !== "approved") throw new Error("Approve the script first: the voiceover speaks the approved script.");
+  const script = STEP_SCHEMAS.script.parse(scriptStep.data);
   const prev = getStep(projectId, "voiceover");
   if (prev?.status === "approved") throw new Error("The voiceover is approved: reopen it to rebuild it.");
   const sections: VoiceSection[] = script.sections.map((sec, index) => {
@@ -109,9 +111,11 @@ export async function generateSection(projectId: string, index: number, opts: { 
       const takeId = storeBuffer({ projectId, role: "voice-take", ref: `${ref(index)}-${String(k + 1).padStart(2, "0")}`, source: "ai", ext: ".wav", model: take.model, prompt: sentence.text }, take.data, "audio/wav", "audio");
       made[k] = { takeId, durationSec: take.durationSec, text: sentence.text };
     }
-  } finally {
-    save(); // keep what was made, even when a later sentence failed
+  } catch (e) {
+    try { save(); } catch (saveError) { console.error("[voiceover] partial takes not saved: %s", (saveError as Error).message); }
+    throw e; // the engine's own error, not a later save refusal
   }
+  save(); // keep what was made, even when a later sentence failed
   await mixTakes(projectId, index);
 }
 
@@ -135,7 +139,7 @@ export async function uploadSection(projectId: string, index: number, body: Read
   const { data } = requireDraft(projectId);
   sectionOf(data, index);
   const type = validateAudioUpload(file);
-  const uploadId = await storeStream({ projectId, role: "voice-upload", ref: ref(index), source: "upload", ext: path.extname(file.name).toLowerCase() }, body, type);
+  const uploadId = await storeStream({ projectId, role: "voice-upload", ref: ref(index), source: "upload", ext: path.extname(file.name).toLowerCase() }, body, type, MAX_AUDIO_BYTES);
   const out = path.join(mediaFolder(projectId), newMediaName(".wav"));
   await normaliseRecording(fileOf(projectId, uploadId), out);
   const durationSec = await durationOf(out);

@@ -47,6 +47,7 @@ test("Phase 4a: voiceover takes, re-take, approval, and the DaVinci package", as
   await page.getByTestId("voiceover-generate-all").click();
   await expect(page.getByTestId("voiceover-all-summary")).toContainText(`Done: ${n} of ${n} sections spoken`, { timeout: 60_000 });
   await expect(page.getByTestId("vo-section-audio-0")).toBeVisible();
+  await expect(page.getByTestId("vo-section-0").locator("li audio").first()).toBeVisible(); // every sentence has its own player (R6)
   await expect(page.getByTestId("voiceover-generate-all")).toHaveText("Every section has its takes");
 
   // re-take one sentence: the section is mixed again

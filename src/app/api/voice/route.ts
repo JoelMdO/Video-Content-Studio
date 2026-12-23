@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { getVoiceSettings, saveVoiceSettings } from "@/lib/voice/settings";
-import { errorResponse } from "../_util";
+import { errorResponse, fromStudioOnThisMac } from "../_util";
 
 export async function GET() {
   await connection();
@@ -12,6 +12,7 @@ const Body = z.object({ exaggeration: z.number().min(0).max(1), cfgWeight: z.num
 
 export async function PUT(req: Request) {
   try {
+    if (!fromStudioOnThisMac(req)) return Response.json({ error: "Refused: change your voice from the studio opened on this Mac (http://localhost)." }, { status: 403 });
     const body = Body.parse(await req.json());
     saveVoiceSettings({ ...getVoiceSettings(), ...body });
     return Response.json({ voice: getVoiceSettings() });
@@ -24,4 +25,4 @@ export async function PUT(req: Request) {
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Phase 4a: voice style settings (expressiveness, pace, watermark).
-// Impact     : New route; the reference recording has its own route.
+// Impact     : New route; the reference recording has its own route. Review F52: saved only from the studio's own page.

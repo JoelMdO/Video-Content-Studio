@@ -15,8 +15,8 @@ export function setUploadLimit(bytes: number) {
 }
 
 export class UploadTooLargeError extends Error {
-  constructor() {
-    super("The file is larger than the 2 GB limit.");
+  constructor(message = "The file is larger than the 2 GB limit.") {
+    super(message);
   }
 }
 
@@ -106,14 +106,14 @@ export function storeExisting(info: Info, full: string, mime: string, kind: Medi
  * Streams an upload to disk, counting bytes as they arrive: past the limit it stops and deletes the
  * partial file (so a body without content-length cannot grow without end).
  */
-export async function storeStream(info: Info, body: ReadableStream<Uint8Array>, type: { mime: string; kind: MediaKind }) {
+export async function storeStream(info: Info, body: ReadableStream<Uint8Array>, type: { mime: string; kind: MediaKind }, limit = uploadLimit) {
   const name = newMediaName(info.ext);
   const full = path.join(mediaFolder(info.projectId), name);
   let bytes = 0;
   const counter = new Transform({
     transform(chunk: Buffer, _enc, cb) {
       bytes += chunk.length;
-      if (bytes > uploadLimit) cb(new UploadTooLargeError());
+      if (bytes > limit) cb(new UploadTooLargeError(limit === uploadLimit ? undefined : `The file is larger than the ${Math.round(limit / 1024 / 1024)} MB limit.`));
       else cb(null, chunk);
     },
   });
@@ -180,3 +180,4 @@ export function resolveMediaPath(row: Pick<MediaRow, "projectId" | "path">) {
 // Reason     : Phase 4a: audio media (sentence takes, section mixes, uploaded recordings).
 // Impact     : MediaKind gains "audio", roles voice-take/voice-upload/voice-section, source "mix"; AUDIO_TYPES and
 //              validateAudioUpload are separate from MEDIA_TYPES, so a shot's final can still only be an image or video.
+//              Review F53: storeStream takes the byte limit (500 MB for audio), counted while streaming.

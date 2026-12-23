@@ -6,6 +6,7 @@ import { db, schema } from "./db";
 import { DATA_DIR } from "./config";
 import type { z } from "zod";
 import { fitShots } from "./voice/fit";
+import { splitSentences } from "./voice/sentences";
 import { ALL_STEPS, STEP_SCHEMAS, assetsMatchBoard, missingCodes, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
 import { getSettings, type PipelineAiStep } from "./settings";
 import { generateBeats, generateHooks, generateNarrative, generateScript, generateStoryboard } from "./ai/generate";
@@ -205,6 +206,20 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
     }
     if (step === "voiceover") {
       const vo = STEP_SCHEMAS.voiceover.parse(JSON.parse(row.data));
+      // Review F51: the voiceover must still speak the approved script, section by section and sentence by sentence
+      const scriptRow = latestRow(projectId, "script");
+      if (!scriptRow || scriptRow.status !== "approved") throw new Error("Approve the script first: the voiceover speaks the approved script.");
+      const script = STEP_SCHEMAS.script.parse(JSON.parse(scriptRow.data));
+      const language = getProject(projectId)?.language ?? "en";
+      const outdated = script.sections.flatMap((sec, i) => {
+        const have = vo.sections.find((x) => x.index === i);
+        const want = splitSentences(sec.narration, language);
+        const same = !!have && have.sentences.length === want.length && have.sentences.every((x, k) => x.text === want[k]);
+        return same ? [] : [`${i + 1}. ${sec.beatTitle}`];
+      });
+      if (outdated.length || vo.sections.length !== script.sections.length) {
+        throw new Error(`Cannot approve: the script changed since this voiceover was built${outdated.length ? ` (${outdated.join(", ")})` : ""}. Click Rebuild from script, then speak the changed sentences.`);
+      }
       const silent = vo.sections.filter((x) => !x.audioId || !x.durationSec);
       if (silent.length) {
         throw new Error(`Cannot approve: ${silent.length} section${silent.length === 1 ? " has" : "s have"} no audio yet: ${silent.map((x) => `${x.index + 1}. ${x.title}`).join(", ")}.`);
@@ -256,3 +271,4 @@ export async function runStep(projectId: string, step: PipelineAiStep) {
 //              sections without audio and stamps the shot lengths fitted to the audio (R1, R8, R9); getStep for Phase 4 steps.
 // Impact     : getSteps runs the assets step through its schema (defaults filled); other steps unchanged; unparsable data is returned as before.
 //              The export step cannot be approved (it is a list of exports).
+//              Review F51: voiceover approval also refuses when the script is not approved or its sentences changed.

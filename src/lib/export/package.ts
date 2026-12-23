@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { inArray } from "drizzle-orm";
 import { db, schema } from "../db";
 import { projectDir } from "../config";
-import { getAssetsStep, getProject, getStep, getSteps, requireApprovedVoiceover, saveStep } from "../projects";
+import { getAssetsStep, getProject, getStep, getSteps, requireApprovedAssets, requireApprovedVoiceover, saveStep } from "../projects";
 import { currentVisual } from "../assets";
 import { resolveMediaPath } from "../assets/media";
 import { FPS } from "../voice/fit";
@@ -34,10 +34,15 @@ function place(from: string, to: string) {
  * "export" step and returns the folder and the report lines.
  */
 export async function exportPackage(projectId: string) {
+  requireApprovedAssets(projectId);
   requireApprovedVoiceover(projectId);
+  // R1: the assets were approved again after the voiceover: the fitted lengths may no longer match the shots
+  if (getSteps(projectId).voiceover?.stale) throw new Error("The visual assets changed after the voiceover was approved: reopen the voiceover and approve it again to refit the shots.");
   const project = getProject(projectId)!;
   const vo = getStep(projectId, "voiceover")!.data;
   const shots = getAssetsStep(projectId)!.data.shots;
+  const orphans = shots.filter((s) => !vo.sections.some((x) => x.index === s.sectionIndex)).map((s) => s.code);
+  if (orphans.length) throw new Error(`Shots ${orphans.join(", ")} have no voiceover section: rebuild the voiceover from the script.`);
 
   const ids = [...shots.flatMap((s) => [s.finalId, s.renderId]), ...vo.sections.map((s) => s.audioId)].filter((x): x is string => !!x);
   const rows = ids.length ? db.select().from(schema.media).where(inArray(schema.media.id, ids)).all() : [];
@@ -53,6 +58,7 @@ export async function exportPackage(projectId: string) {
   const timelineShots: TimelineShot[] = [];
   const timelineAudio: TimelineAudio[] = [];
   let sectionStart = 0;
+  const startSec: Record<number, number> = {}; // where each section starts on the timeline, for the captions
   for (const section of [...vo.sections].sort((a, b) => a.index - b.index)) {
     const name = `VO-${String(section.index + 1).padStart(2, "0")}`;
     const audioRow = section.audioId ? byId.get(section.audioId) : undefined;
@@ -60,7 +66,8 @@ export async function exportPackage(projectId: string) {
     if (!audioFile) throw new Error(`The voiceover of section ${section.index + 1} is missing its audio file. Generate it again.`);
     const audioOut = path.join(folder, "audio", `${name}.wav`);
     place(audioFile, audioOut);
-    const audioFrames = Math.max(1, Math.round((section.durationSec ?? 0) * FPS));
+    startSec[section.index] = sectionStart / FPS;
+    const audioFrames = Math.max(1, Math.floor((section.durationSec ?? 0) * FPS)); // never longer than the WAV
     timelineAudio.push({ name, file: audioOut, start: sectionStart, frames: audioFrames });
 
     let at = sectionStart;
@@ -93,7 +100,7 @@ export async function exportPackage(projectId: string) {
     sectionStart = Math.max(sectionStart + audioFrames, at);
   }
 
-  fs.writeFileSync(path.join(folder, "captions.srt"), toSrt(buildCues(vo)));
+  fs.writeFileSync(path.join(folder, "captions.srt"), toSrt(buildCues(vo, startSec)));
   fs.writeFileSync(path.join(folder, "timeline.fcpxml"), buildFcpxml({ title: project.title, shots: timelineShots, audio: timelineAudio }));
   const lines = [
     `${project.title}`,

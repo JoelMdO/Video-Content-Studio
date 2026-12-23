@@ -1,7 +1,7 @@
 import { getProject } from "@/lib/projects";
 import { UploadTooLargeError } from "@/lib/assets/media";
 import { uploadSection, voiceoverView } from "@/lib/voice/voiceover";
-import { errorResponse } from "../../../../_util";
+import { errorResponse, fromStudioOnThisMac } from "../../../../_util";
 
 /**
  * R5: Joel's own recording for one section. The raw file is the request body (streamed to disk),
@@ -11,6 +11,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/v
   try {
     const { id } = await ctx.params;
     if (!getProject(id)) return Response.json({ error: "Project not found." }, { status: 404 });
+    if (!fromStudioOnThisMac(req)) return Response.json({ error: "Refused: upload recordings from the studio opened on this Mac (http://localhost)." }, { status: 403 });
     const q = new URL(req.url).searchParams;
     const section = Number(q.get("section"));
     const name = q.get("name") || "";
@@ -29,4 +30,4 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/v
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Phase 4a R5: upload a section recording.
-// Impact     : New route.
+// Impact     : New route. Review F52/F53: same-origin on localhost only; 500 MB counted while streaming.

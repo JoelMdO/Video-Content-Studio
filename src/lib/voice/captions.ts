@@ -21,15 +21,17 @@ export function cueTexts(sentence: string): string[] {
 /**
  * R12: caption cues for the whole video. Sections follow each other; inside a section with generated takes each
  * sentence starts after the takes and gaps before it. For an uploaded recording the sentences are spread over it by
- * word count. Inside a sentence the cues share its time by length.
+ * word count. Inside a sentence the cues share its time by length. `startSec` gives the timeline start of each section
+ * (whole frames), so the captions follow the FCPXML exactly.
  */
-export function buildCues(vo: Pick<Voiceover, "sections" | "gapSec">): Cue[] {
+export function buildCues(vo: Pick<Voiceover, "sections" | "gapSec">, startSec: Record<number, number> = {}): Cue[] {
   const cues: Cue[] = [];
   let sectionStart = 0;
   for (const section of vo.sections) {
     const total = section.durationSec ?? 0;
     const timed = !section.uploadId && section.sentences.every((s) => s.durationSec !== undefined);
     const words = section.sentences.reduce((t, s) => t + Math.max(1, wordCount(s.text)), 0);
+    if (startSec[section.index] !== undefined) sectionStart = startSec[section.index]; // the timeline's own (frame) start
     let at = sectionStart;
     for (const s of section.sentences) {
       const length = timed ? s.durationSec! : (total * Math.max(1, wordCount(s.text))) / Math.max(1, words);
