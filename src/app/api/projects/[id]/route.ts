@@ -23,7 +23,11 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/projects/[id]"
 }
 
 export async function DELETE(_req: Request, ctx: RouteContext<"/api/projects/[id]">) {
-  const { id } = await ctx.params;
-  deleteProject(id);
-  return Response.json({ ok: true });
+  try {
+    const { id } = await ctx.params;
+    deleteProject(id);
+    return Response.json({ ok: true });
+  } catch (e) {
+    return errorResponse(e, 500);
+  }
 }

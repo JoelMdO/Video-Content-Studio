@@ -4,7 +4,7 @@ import { api } from "./api";
 
 type Provider = "ollama" | "anthropic" | "mock";
 type Choice = { provider: Provider; model: string };
-type AiStep = "narrative" | "beats" | "hooks" | "script" | "storyboard";
+type AiStep = "narrative" | "beats" | "hooks" | "script" | "storyboard" | "brief";
 type Settings = { models: Record<AiStep, Choice>; prompts: Partial<Record<AiStep, string>> };
 
 const STEPS: { key: AiStep; label: string }[] = [
@@ -13,6 +13,7 @@ const STEPS: { key: AiStep; label: string }[] = [
   { key: "hooks", label: "Hook & bookend" },
   { key: "script", label: "Script" },
   { key: "storyboard", label: "Storyboard" },
+  { key: "brief", label: "Shot brief" },
 ];
 const DEFAULT_MODEL: Record<Provider, string> = { ollama: "qwen3.5:4b", anthropic: "claude-sonnet-5-5", mock: "mock" };
 

@@ -1,5 +1,7 @@
 import type { AiStep } from "../settings";
 
+let briefTakes = 0; // each mock brief differs, so tests can tell a new brief from an old one
+
 /** Canned outputs so the whole flow can be clicked through without a model (AI_PROVIDER=mock). */
 export function mockOutput(step: AiStep, prompt: string): unknown {
   switch (step) {
@@ -41,6 +43,14 @@ export function mockOutput(step: AiStep, prompt: string): unknown {
         onScreenText: `Section ${m?.[1] ?? "?"}`,
       };
     }
+    case "brief": {
+      const m = prompt.match(/Shot (S\d{2}-\d{2})/);
+      const take = ++briefTakes;
+      return {
+        brief: `Mock brief for shot ${m?.[1] ?? "?"} (take ${take}): a clean composition with the key subject centred, calm colours and room for the on-screen text.`,
+        sketchPrompt: `mock subject of shot ${m?.[1] ?? "?"}, centred, medium shot (take ${take})`,
+      };
+    }
     case "storyboard": {
       const m = prompt.match(/Section (\d+) of (\d+)/);
       const n = m?.[1] ?? "?";
@@ -53,3 +63,9 @@ export function mockOutput(step: AiStep, prompt: string): unknown {
     }
   }
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : The mock brief also returns a sketch prompt.
+// Impact     : Tests and e2e only.

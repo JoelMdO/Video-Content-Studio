@@ -64,6 +64,8 @@ test("R10: the board shows one column per section and Joel can add, edit, delete
   await page.getByRole("button", { name: "Save edits" }).click();
   await expect(page.getByText("Version 2")).toBeVisible();
   await page.getByRole("button", { name: "Approve & continue" }).click();
+  await expect(page.getByRole("heading", { name: "Visual assets" })).toBeVisible(); // moves on to Phase 3
+  await page.getByRole("button", { name: "Storyboard" }).click();
   await expect(page.getByText("Approved", { exact: false }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
 });

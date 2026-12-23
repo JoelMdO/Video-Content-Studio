@@ -32,6 +32,21 @@ function create() {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_step_versions ON step_versions(project_id, step, version);
+    CREATE TABLE IF NOT EXISTS media (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      role TEXT NOT NULL,
+      ref TEXT NOT NULL,
+      path TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      source TEXT NOT NULL,
+      model TEXT,
+      prompt TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_media_project ON media(project_id, ref);
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL

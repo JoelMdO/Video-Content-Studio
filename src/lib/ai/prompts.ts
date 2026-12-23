@@ -36,9 +36,23 @@ You get ONE script section (its narration and on-screen text). Plan 1 to 4 shots
 For each shot give:
 - visual: what we see, one or two concrete sentences (a place, an object, a gesture, a diagram)
 - onScreenText: text shown on screen, max 8 words, or an empty string
-- assetType: one of generated-image, stock, b-roll, screen-capture, talking-head
+- assetType: one of generated-image, stock, b-roll, screen-capture, talking-head, 3d, design, animated-template
 Prefer concrete, filmable images. Use screen-capture only for software or web pages, talking-head only when a person speaks to camera.
+Use 3d for a 3D render made in Blender, design for a graphic or diagram made in Figma, and animated-template for a shot that is only animated text (title card, quote, list, stat).
 Do not set durations: the system fits the shots to the narration time.`,
+
+  brief: `You are a video director writing the brief for ONE shot, for the person who will make its visual (a 3D artist, a designer, an editor).
+You get the shot (what we see, on-screen text, duration, asset type) and the script section it belongs to.
+Write 2 to 4 sentences: the composition, the key elements and where they sit, the mood and colours, any movement, and what must be readable on screen.
+Be concrete and filmable. Stay faithful to the script; do not invent facts. No headings, no lists.`,
 };
+
+/**
+ * Rules for the sketch prompt written with each brief. Kept in code, not in the editable brief instructions,
+ * so a custom brief prompt in Settings still yields a prompt the image model can use.
+ */
+export const SKETCH_PROMPT_RULES = `Also write sketchPrompt: the prompt an image model (SDXL) uses to draw a rough storyboard sketch of this shot.
+Write the brief in the language asked above, but write sketchPrompt in English only (the image model reads English). At most 40 words, comma-separated phrases in this order: the one main subject, what it does, the framing (close-up, medium shot, wide shot), then at most two background elements.
+One main subject only. No colours, no lighting or mood words, no text, letters, signs or logos, no style words (the system adds the sketch style).`;
 
 export const LANGUAGE_NAMES: Record<string, string> = { en: "English", es: "Spanish" };

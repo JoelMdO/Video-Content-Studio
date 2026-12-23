@@ -1,0 +1,1488 @@
+{
+  "id": "002-production",
+  "title": "Phase 3: Visual assets (asset slots, sketches, drop folder, animated templates)",
+  "route": "feature",
+  "branch": "feat/002-production",
+  "spec": "specs/Blog to Video Studio Product Spec.md (Build plan step 3, P0.8). P0.7 voiceover moves to Phase 4 (Joel, Dec 22).",
+  "summary": "After the storyboard is approved, the Studio prepares the visual asset of every shot: a written brief, a rough AI sketch, an animated text clip for template shots, and a drop folder where Joel's finished Blender or Figma files are picked up and linked to their shot. A checklist shows which shots still have no final visual, and Phase 3 is done when every shot has a final file or clip; narration and audio come later, in post-production.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "While the storyboard is not approved, the system shall refuse every asset action.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R2",
+      "text": "The system shall offer 3D, design and animated template as shot asset types in addition to the five existing types.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R3",
+      "text": "When the assets step starts, the system shall give every shot of the approved storyboard a code made of its section and shot number (for example S03-02).",
+      "risk": "medium",
+      "tests": "1 unit, 1 integration"
+    },
+    {
+      "id": "R4",
+      "text": "When Joel generates a shot's asset slot, the system shall write a brief for the shot and, for every type except animated template, a draft sketch prompt.",
+      "risk": "high",
+      "tests": "1 integration (mock model and mock image)"
+    },
+    {
+      "id": "R5",
+      "text": "If the image service or the model fails for a shot, then the system shall return an error that names the service and keep that shot's earlier brief and sketch.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R6",
+      "text": "When a file whose name starts with a shot's code is in the project's drop folder, the system shall move it into the project's media, link it to that shot as the final file and mark the shot done.",
+      "risk": "high",
+      "tests": "2 integration (real folder)"
+    },
+    {
+      "id": "R7",
+      "text": "When Joel uploads a final file for a shot, the system shall link it to that shot as the final file, replacing the sketch in the board.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R8",
+      "text": "When Joel renders an animated template shot, the system shall fill the chosen template with the shot's text and render a ProRes 4444 clip with alpha that lasts the shot's duration.",
+      "risk": "high",
+      "tests": "1 integration (real render, checked with ffprobe)"
+    },
+    {
+      "id": "R9",
+      "text": "While the assets step is open, the system shall show a checklist of the shots that have no final file or rendered clip yet.",
+      "risk": "medium",
+      "tests": "1 integration, 1 browser"
+    },
+    {
+      "id": "R10",
+      "text": "If any shot has no final file or rendered clip, then the system shall refuse to approve the assets and name the shots.",
+      "risk": "high",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R11",
+      "text": "The system shall accept an upload only when it is a png, jpg, webp, gif, mp4, m4v, mov, webm or mkv file whose declared type matches its extension and whose size is at most 2 GB.",
+      "risk": "high",
+      "tests": "2 integration"
+    },
+    {
+      "id": "R12",
+      "text": "The system shall let Joel choose the model and edit the instructions for shot briefs in Settings, like the other AI steps.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R13",
+      "text": "When a media file is requested, the system shall serve it only if it is recorded for that project and its resolved path is inside that project's folder.",
+      "risk": "high",
+      "tests": "1 integration (tests/media.int.test.ts, R13 test, plus the F11 404 case)"
+    },
+    {
+      "id": "R14",
+      "text": "The system shall draw shot sketches at 1024x576 with 15 sampling steps.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R15",
+      "text": "If Joel stops a shot's sketch or the sketch runs longer than 15 minutes, then the system shall cancel that job in ComfyUI and keep the shot's earlier brief and sketch.",
+      "risk": "medium",
+      "tests": "2 integration + 1 unit"
+    },
+    {
+      "id": "R16",
+      "text": "While ComfyUI is not running on this Mac, the assets board shall offer a button that starts ComfyUI with its own Python.",
+      "risk": "high",
+      "tests": "1 integration + 1 unit"
+    },
+    {
+      "id": "R17",
+      "text": "When Joel stops ComfyUI from the studio, the system shall stop only a ComfyUI process that the studio started.",
+      "risk": "high",
+      "tests": "3 integration"
+    },
+    {
+      "id": "R18",
+      "text": "While ComfyUI is not running with the sketch model and images are not mocked, the system shall keep Draw sketch disabled.",
+      "risk": "medium",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R19",
+      "text": "When Joel starts Generate all, the system shall draft the brief and sketch prompt of every shot that still needs one, one shot at a time.",
+      "risk": "medium",
+      "tests": "2 unit + 1 e2e"
+    },
+    {
+      "id": "R20",
+      "text": "If 2 shots in a row fail during Generate all, then the system shall stop the run and name the failed shots.",
+      "risk": "medium",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R21",
+      "text": "When Joel draws a shot's sketch, the system shall make the image from the shot's sketch prompt, followed by the sketch style.",
+      "risk": "medium",
+      "tests": "2 integration + 1 e2e"
+    },
+    {
+      "id": "R22",
+      "text": "The system shall let Joel edit a shot's sketch prompt of at most 1000 characters.",
+      "risk": "low",
+      "tests": "1 integration + 1 e2e"
+    },
+    {
+      "id": "R23",
+      "text": "When Joel clicks a shot's image, the system shall open it full screen with Fit, 100%, 200% and 400% zoom.",
+      "risk": "low",
+      "tests": "1 e2e"
+    },
+    {
+      "id": "R24",
+      "text": "When Joel generates a shot whose sketch prompt he edited, the system shall ask him to confirm before replacing it.",
+      "risk": "low",
+      "tests": "1 integration + 1 e2e"
+    }
+  ],
+  "architecture": {
+    "components": [
+      {
+        "id": "workspace",
+        "name": "Workspace stepper: Phase 3 group (Assets)",
+        "path": "src/components/Workspace.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "assets_ui",
+        "name": "Asset slots board + checklist + template form",
+        "path": "src/components/AssetsBoard.tsx",
+        "layer": "ui",
+        "status": "new"
+      },
+      {
+        "id": "settings_ui",
+        "name": "Settings: brief model and instructions",
+        "path": "src/components/SettingsForm.tsx, src/app/api/settings/route.ts",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "media_api",
+        "name": "Media routes: upload POST /api/projects/[id]/media, stream GET /api/projects/[id]/media/[mediaId]",
+        "path": "src/app/api/projects/[id]/media/",
+        "layer": "api",
+        "status": "new"
+      },
+      {
+        "id": "production_api",
+        "name": "Asset actions route POST /api/projects/[id]/assets (brief, sketch, render, scan)",
+        "path": "src/app/api/projects/[id]/assets/route.ts",
+        "layer": "api",
+        "status": "new"
+      },
+      {
+        "id": "production_lib",
+        "name": "Assets service: briefs, sketches, templates, drop folder, checklist",
+        "path": "src/lib/assets/",
+        "layer": "service",
+        "status": "new"
+      },
+      {
+        "id": "remotion",
+        "name": "Animated templates (GSAP) rendered with Remotion",
+        "path": "src/remotion/",
+        "layer": "service",
+        "status": "new"
+      },
+      {
+        "id": "db",
+        "name": "SQLite: new media table + assets step in step_versions",
+        "path": "src/lib/db",
+        "layer": "data",
+        "status": "changed"
+      },
+      {
+        "id": "files",
+        "name": "Project folder on the SSD: media/, drop/",
+        "path": "DATA_DIR/projects/<id>/",
+        "layer": "data",
+        "status": "new"
+      },
+      {
+        "id": "comfyui",
+        "name": "ComfyUI (local, SDXL sketch style)",
+        "path": "COMFYUI_URL",
+        "layer": "external",
+        "status": "new"
+      },
+      {
+        "id": "ffmpeg",
+        "name": "ffprobe (local, checks rendered clips)",
+        "path": "PATH",
+        "layer": "external",
+        "status": "new"
+      },
+      {
+        "id": "llm",
+        "name": "Ollama or Claude (briefs)",
+        "path": "existing router",
+        "layer": "external",
+        "status": "existing"
+      },
+      {
+        "id": "comfy_launcher",
+        "name": "ComfyUI launcher: status, start, stop (GET/POST /api/comfy) + ComfyPanel on the board",
+        "path": "src/lib/assets/comfyLauncher.ts, src/app/api/comfy/route.ts, src/components/ComfyPanel.tsx",
+        "layer": "service",
+        "status": "new"
+      }
+    ],
+    "edges": [
+      {
+        "from": "workspace",
+        "to": "assets_ui",
+        "label": "renders Assets"
+      },
+      {
+        "from": "assets_ui",
+        "to": "production_api",
+        "label": "brief / sketch / render / scan"
+      },
+      {
+        "from": "assets_ui",
+        "to": "media_api",
+        "label": "uploads final file, shows media"
+      },
+      {
+        "from": "production_api",
+        "to": "production_lib",
+        "label": "calls"
+      },
+      {
+        "from": "media_api",
+        "to": "files",
+        "label": "writes / reads"
+      },
+      {
+        "from": "production_lib",
+        "to": "comfyui",
+        "label": "queues sketch workflow"
+      },
+      {
+        "from": "production_lib",
+        "to": "llm",
+        "label": "writes shot brief"
+      },
+      {
+        "from": "production_lib",
+        "to": "remotion",
+        "label": "renders template clip"
+      },
+      {
+        "from": "production_lib",
+        "to": "ffmpeg",
+        "label": "probes rendered clips"
+      },
+      {
+        "from": "production_lib",
+        "to": "files",
+        "label": "scans drop/, writes media/"
+      },
+      {
+        "from": "production_lib",
+        "to": "db",
+        "label": "records media + step versions"
+      },
+      {
+        "from": "settings_ui",
+        "to": "db",
+        "label": "saves brief model + instructions"
+      }
+    ]
+  },
+  "data_changes": [
+    {
+      "what": "New table media (id, project_id, kind image|video, role sketch|final|render, ref: shot code, path relative to the project folder, mime, bytes, source ai|upload|drop|render, model, prompt, created_at). Created with CREATE TABLE IF NOT EXISTS at start-up, like the existing tables. Leaves room for audio in Phase 4.",
+      "reversible": true
+    },
+    {
+      "what": "New step key 'assets' in step_versions: per shot its code, brief, sketch id, final id, render id, template name and fields.",
+      "reversible": true
+    },
+    {
+      "what": "Three new values in the shot asset type list: 3d, design, animated-template. Existing values stay.",
+      "reversible": true
+    },
+    {
+      "what": "Files on disk under DATA_DIR/projects/<id>/media and a drop/ folder Joel copies finished files into. Deleting a project deletes its folder.",
+      "reversible": false
+    }
+  ],
+  "externals": [
+    {
+      "name": "ComfyUI",
+      "use": "Rough sketch per shot from an SDXL workflow in sketch style, at COMFYUI_URL.",
+      "how_tests_reach_it": "Mock image (a small placeholder PNG). The real one is checked by hand once a model is downloaded (A2)."
+    },
+    {
+      "name": "Remotion + GSAP",
+      "use": "Renders HTML/CSS/GSAP templates (title card, quote, list, stat) to ProRes 4444 with alpha. Runs inside the app; downloads a headless Chrome the first time.",
+      "how_tests_reach_it": "One real render test of a 1 s clip, checked with ffprobe for codec prores and an alpha pixel format."
+    },
+    {
+      "name": "ffprobe",
+      "use": "Checks a rendered clip's codec, alpha and duration.",
+      "how_tests_reach_it": "Real binary (installed by Homebrew)."
+    },
+    {
+      "name": "Ollama or Claude",
+      "use": "Writes the shot brief (existing router, new AI step 'brief').",
+      "how_tests_reach_it": "Mock provider."
+    }
+  ],
+  "guardrails": [
+    "Server-side gates: nothing in Phase 3 runs until the storyboard is approved; approval is refused while a shot has no final visual, and the message names the shots.",
+    "Uploads: only image and video types (checked by type and extension), 2 GB limit, saved under the project folder with a generated name; the client never chooses a path.",
+    "Media are served only by id, only for their own project, and only from inside that project's folder (resolved path checked).",
+    "Drop folder: only files whose name starts with a valid shot code of this project are picked up; others are left alone and listed as 'not matched'.",
+    "A failed brief, sketch or render never deletes or replaces an earlier one.",
+    "Calls to ComfyUI go only to the configured local URL, with a time limit.",
+    "Start ComfyUI runs one fixed command (the install's .venv python + main.py, loopback only, port from COMFYUI_URL); nothing from a request reaches it; POST /api/comfy is same-origin only; Stop kills only the pid the studio started (pid file + main.py check)."
+  ],
+  "risks": [
+    {
+      "risk": "No image model is downloaded in ComfyUI yet.",
+      "mitigation": "Sketches are optional for approval; the brief still works and Joel's final file replaces the sketch. A2 explains the download."
+    },
+    {
+      "risk": "Remotion inside Next.js: bundling and render time, and ProRes 4444 files are large.",
+      "mitigation": "Render in a server-only module kept out of the Next bundle (serverExternalPackages), clips are short (shot length), files go to the SSD."
+    },
+    {
+      "risk": "Remotion's licence.",
+      "mitigation": "Free for individuals and companies of up to 3 people, which covers Joel's personal use."
+    },
+    {
+      "risk": "Large change for one pull request.",
+      "mitigation": "Built in two groups (asset slots, templates), each committed and checked on its own."
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "remotion, @remotion/bundler, @remotion/renderer",
+      "kind": "runtime",
+      "why": "Render the animated templates to ProRes 4444 with alpha (named in the spec)."
+    },
+    {
+      "name": "gsap",
+      "kind": "runtime",
+      "why": "Animation inside the templates (named in the spec)."
+    }
+  ],
+  "env_vars": [
+    {
+      "name": "COMFYUI_URL",
+      "purpose": "Where ComfyUI listens",
+      "example": "http://127.0.0.1:8188",
+      "where": "optional in .env.local (this default is used when unset)"
+    },
+    {
+      "name": "COMFYUI_CHECKPOINT",
+      "purpose": "Image model file name ComfyUI uses for sketches",
+      "example": "sd_xl_base_1.0.safetensors",
+      "where": "optional in .env.local (this default is used when unset)"
+    },
+    {
+      "name": "COMFYUI_DIR",
+      "purpose": "ComfyUI folder (holds main.py and .venv) that Start ComfyUI runs",
+      "example": "~/ComfyUI-Installs/Comfy/ComfyUI",
+      "where": "optional in .env.local (this default is used when unset)"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Media foundation: media table, project folder, upload and stream routes with type, size and path checks",
+      "delivers": [
+        "R11"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T2",
+      "title": "Asset types 3D, design, animated template; assets step with shot codes, storyboard gate, Phase 3 in the step order",
+      "delivers": [
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T3",
+      "title": "Shot briefs (new AI step) and ComfyUI sketches with mock and failure handling; brief model in Settings",
+      "delivers": [
+        "R4",
+        "R5",
+        "R12"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T4",
+      "title": "Drop folder scan (on open and every few seconds while open), manual upload of a final file, checklist and approval rule",
+      "delivers": [
+        "R6",
+        "R7",
+        "R9",
+        "R10"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T5",
+      "title": "Asset slots board with checklist; Phase 3 in the stepper",
+      "delivers": [
+        "R9"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T6",
+      "title": "Remotion setup and four GSAP templates (title card, quote, list, stat) filled from the shot's text",
+      "delivers": [
+        "R8"
+      ],
+      "group": 2,
+      "done": true
+    },
+    {
+      "id": "T7",
+      "title": "Render action to ProRes 4444 with alpha, linked to the shot; template form on the board",
+      "delivers": [
+        "R8"
+      ],
+      "group": 2,
+      "done": true
+    },
+    {
+      "id": "T8",
+      "title": "README (ComfyUI, drop folder, templates) and spec: Phase 3 visuals only, voiceover (P0.7) moved to Phase 4",
+      "delivers": [],
+      "group": 2,
+      "done": true
+    },
+    {
+      "id": "T9",
+      "title": "Sketch size/steps, 15-minute wait, cancel ComfyUI job on timeout or Stop",
+      "delivers": [
+        "R14",
+        "R15"
+      ],
+      "group": 3,
+      "done": true
+    },
+    {
+      "id": "T10",
+      "title": "ComfyUI launcher (lib, route, panel) and README",
+      "delivers": [
+        "R16",
+        "R17",
+        "R18"
+      ],
+      "group": 3,
+      "done": true
+    },
+    {
+      "id": "T11",
+      "title": "Sketch prompt (AI draft, editable), Draw sketch from it, image viewer with zoom",
+      "delivers": [
+        "R4",
+        "R18",
+        "R19",
+        "R21",
+        "R22",
+        "R23"
+      ],
+      "group": 3,
+      "done": true
+    }
+  ],
+  "test_plan": {
+    "budget": "about 17: 3 unit, 12 integration, 1 real render, 1 browser journey",
+    "where": "Unit tests for shot codes, drop-file name matching and the asset type list. Integration tests call the real routes against a temp SQLite database and temp project folder with the mock image and mock model. One real Remotion render of a 1 s clip checked with ffprobe. One Playwright journey with mocks: brief and sketch, drop a file, checklist shrinks, render a template, approve."
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "title": "Download an SDXL image model for ComfyUI and start ComfyUI",
+      "why": "ComfyUI-Shared/models is empty. Put an SDXL checkpoint (about 7 GB) in models/checkpoints and start ComfyUI from ComfyUI-Installs/Comfy.",
+      "blocks": "real sketches only (tests use a mock)"
+    },
+    {
+      "id": "A2",
+      "title": "Optional env variables",
+      "why": "COMFYUI_URL and COMFYUI_CHECKPOINT have defaults; add them to .env.local only to change the port or the model file.",
+      "blocks": "nothing"
+    },
+    {
+      "id": "A3",
+      "title": "CI still not set up",
+      "why": "Checks run on this machine and the report is written by hand.",
+      "blocks": "nothing"
+    }
+  ],
+  "approval": {
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-22",
+    "notes": "Approved after revision: Phase 3 is visual assets only; narration and audio move to Phase 4."
+  },
+  "changes_after_approval": [
+    {
+      "what": "Remotion's Chrome runs from ~/Library/Caches/content-studio (copied on first render)",
+      "why": "Chrome cannot run from inside ~/Documents (fails in Joel's own Terminal too).",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-22"
+    },
+    {
+      "what": "R2 and R11 rewritten as single EARS sentences with a testable limit: R2 'The system shall offer 3D, design and animated template as shot asset types in addition to the five existing types.' R11a 'The system shall accept an upload only when it is a png, jpg, webp, gif, mp4, m4v, mov, webm or mkv file whose declared type matches its extension and whose size is at most 2 GB.' R11b 'When a media file is requested, the system shall serve it only if it is recorded for that project and its resolved path is inside that project's folder.'",
+      "why": "Reviewer finding F3: same behaviour, testable wording.",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-22",
+      "note": "R11b recorded as R13 (R12 was taken)."
+    },
+    {
+      "what": "'Generate all' on the Assets board: runs the existing per-shot generate action over every shot that still needs a brief or sketch, one at a time, with progress, Stop, and a stop after 2 failures in a row",
+      "why": "Joel asked for it (46 shots meant 46 clicks). UI only, inside the approved assets_ui component; no server change.",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Sketches fit a 16 GB Mac: 1024x576 at 15 steps (was 1344x768 at 25), wait up to 15 minutes (was 5), and cancel the app's own ComfyUI job on timeout or Stop (Stop is now immediate)",
+      "why": "The first real run took 11 minutes per image, swapped 14.7 GB, broke the Mac's audio, and timed-out jobs kept running in ComfyUI",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Start/Stop ComfyUI button on the Assets board (new route /api/comfy, new env var COMFYUI_DIR, optional with default)",
+      "why": "Joel: the user shall not run scripts to start ComfyUI",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Requirement wording: R16 split into R16 (Start button) and R18 (Generate all waits for ComfyUI); R19 and R20 written for Generate all (it had no requirement sentence)",
+      "why": "Review F21 and F30: one 'shall' per requirement, each tested",
+      "approved_by": null,
+      "approved_at": null,
+      "status": "pending Joel's sign-off"
+    },
+    {
+      "what": "Sketch prompts: Generate drafts the brief and an editable sketch prompt (no image); Draw sketch makes the image from that prompt (subject first, style after; Cancel while drawing); click an image to open it large with zoom. Generate all drafts briefs and prompts only, so it no longer needs ComfyUI; Draw sketch waits for it instead. R4, R18, R19 reworded; R21-R23 added.",
+      "why": "Sketches did not match the shot (S01-02 'pilot's hand' drew a crowd): the 670-character brief, with colours, text and several subjects, was the image prompt. Joel wants to review the prompt before drawing and to zoom into the result.",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    },
+    {
+      "what": "Generate asks before replacing a sketch prompt Joel edited (new shot field sketchPromptEdited: set by a saved edit, cleared by an AI draft). R24 added.",
+      "why": "Review F43; Joel chose to confirm",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-23"
+    }
+  ],
+  "implementation": [
+    {
+      "path": "src/lib/db/schema.ts",
+      "component": "db",
+      "what": "media table definition"
+    },
+    {
+      "path": "src/lib/db/index.ts",
+      "component": "db",
+      "what": "CREATE TABLE IF NOT EXISTS media + index"
+    },
+    {
+      "path": "src/lib/assets/media.ts",
+      "component": "production_lib",
+      "what": "media storage helpers: allowed types, upload validation, generated names, safe path resolution"
+    },
+    {
+      "path": "src/app/api/projects/[id]/media/route.ts",
+      "component": "media_api",
+      "what": "POST upload of an image or video for a shot"
+    },
+    {
+      "path": "src/app/api/projects/[id]/media/[mediaId]/route.ts",
+      "component": "media_api",
+      "what": "GET stream of a media file by id with range support, only inside the project folder"
+    },
+    {
+      "path": "src/lib/projects.ts",
+      "component": "production_lib",
+      "what": "deleteProject also removes media rows and the project folder"
+    },
+    {
+      "path": "tests/media.int.test.ts",
+      "component": "",
+      "what": "R11 upload rules and safe serving tests"
+    },
+    {
+      "path": "src/lib/pipeline.ts",
+      "component": "production_lib",
+      "what": "asset types 3d/design/animated-template, assets schema, shot codes, drop-name matching, buildAssets, missingCodes, Phase 3 step order"
+    },
+    {
+      "path": "src/lib/projects.ts",
+      "component": "production_lib",
+      "what": "storyboard gate for the assets step, approval refused naming shots without a final file or render"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "start assets from the approved storyboard, safe per-shot updates"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "POST assets actions: start, approve, unapprove"
+    },
+    {
+      "path": "src/app/api/projects/[id]/steps/[step]/route.ts",
+      "component": "production_api",
+      "what": "accepts the assets step for approve/unapprove only"
+    },
+    {
+      "path": "src/lib/ai/prompts.ts",
+      "component": "production_lib",
+      "what": "storyboard prompt mentions the new asset types"
+    },
+    {
+      "path": "src/lib/settings.ts",
+      "component": "settings_ui",
+      "what": "AiStep type split into PipelineAiStep and brief"
+    },
+    {
+      "path": "tests/helpers.ts",
+      "component": "",
+      "what": "projectWithApprovedStoryboard helper"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "R1 gate and R3 shot codes integration tests"
+    },
+    {
+      "path": "src/lib/pipeline.test.ts",
+      "component": "",
+      "what": "R2 asset types, R3 codes, R6 name matching unit tests"
+    },
+    {
+      "path": "src/lib/assets/comfy.ts",
+      "component": "production_lib",
+      "what": "ComfyUI client: SDXL sketch workflow, queue/poll/view, mock PNG when AI_PROVIDER=mock, failure messages naming ComfyUI"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "write brief, make sketch, generate slot"
+    },
+    {
+      "path": "src/lib/ai/generate.ts",
+      "component": "llm",
+      "what": "generateBrief via the existing structured() router"
+    },
+    {
+      "path": "src/lib/ai/mock.ts",
+      "component": "llm",
+      "what": "mock output for the brief step"
+    },
+    {
+      "path": "src/lib/ai/prompts.ts",
+      "component": "llm",
+      "what": "default instructions for the brief step"
+    },
+    {
+      "path": "src/lib/settings.ts",
+      "component": "settings_ui",
+      "what": "brief model default"
+    },
+    {
+      "path": "src/app/api/settings/route.ts",
+      "component": "settings_ui",
+      "what": "accepts the brief model"
+    },
+    {
+      "path": "src/components/SettingsForm.tsx",
+      "component": "settings_ui",
+      "what": "Shot brief row: model and instructions"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "brief, sketch, generate actions"
+    },
+    {
+      "path": "tests/setup.ts",
+      "component": "",
+      "what": "COMFYUI_URL points to a closed port"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "R4, R5, R12 integration tests"
+    },
+    {
+      "path": "src/lib/assets/store.ts",
+      "component": "production_lib",
+      "what": "latest assets of a project behind the storyboard gate, start, safe per-shot updates"
+    },
+    {
+      "path": "src/lib/assets/drop.ts",
+      "component": "production_lib",
+      "what": "drop folder scan: move matched files into media, link as final; list unmatched"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "edit briefs/templates, link final upload, board view with checklist and drop folder"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "scan and save actions; every response carries steps, checklist, drop path, unmatched"
+    },
+    {
+      "path": "src/app/api/projects/[id]/media/route.ts",
+      "component": "media_api",
+      "what": "upload gated on the approved storyboard and a real shot, links the file as final"
+    },
+    {
+      "path": "tests/media.int.test.ts",
+      "component": "",
+      "what": "R11 tests use a project with started assets"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "R6, R7, R9, R10 integration tests; R1 extended to every action"
+    },
+    {
+      "path": "src/components/AssetsBoard.tsx",
+      "component": "assets_ui",
+      "what": "asset slots board: checklist, drop folder and unmatched files, shot cards, brief editing, generate, upload final, 5 s drop scan"
+    },
+    {
+      "path": "src/components/Workspace.tsx",
+      "component": "workspace",
+      "what": "Phase 3 group in the stepper, renders the assets board"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "board view includes media kinds"
+    },
+    {
+      "path": "e2e/assets.spec.ts",
+      "component": "",
+      "what": "R9 browser journey: brief and sketch, dropped file, checklist shrinks, uploads, approve"
+    },
+    {
+      "path": "e2e/storyboard.spec.ts",
+      "component": "",
+      "what": "storyboard approval now lands on Visual assets"
+    },
+    {
+      "path": "package.json",
+      "component": "",
+      "what": "remotion, @remotion/bundler, @remotion/renderer pinned to 4.0.551, gsap 3.15.1"
+    },
+    {
+      "path": "next.config.ts",
+      "component": "remotion",
+      "what": "serverExternalPackages keeps Remotion out of the Next bundle"
+    },
+    {
+      "path": "src/remotion/templates.ts",
+      "component": "remotion",
+      "what": "template names, field definitions, validation, default fields from the shot"
+    },
+    {
+      "path": "src/remotion/Compositions.tsx",
+      "component": "remotion",
+      "what": "four GSAP templates driven by a paused timeline seeked per frame"
+    },
+    {
+      "path": "src/remotion/Root.tsx",
+      "component": "remotion",
+      "what": "four 1920x1080 30 fps compositions, length from the shot duration"
+    },
+    {
+      "path": "src/remotion/index.ts",
+      "component": "remotion",
+      "what": "Remotion entry point"
+    },
+    {
+      "path": "src/remotion/templates.test.ts",
+      "component": "",
+      "what": "default-field fill and validation unit tests"
+    },
+    {
+      "path": "src/lib/assets/render.ts",
+      "component": "production_lib",
+      "what": "render a template shot to ProRes 4444 with alpha with Remotion (cached bundle), probe with ffprobe, keep earlier render on failure"
+    },
+    {
+      "path": "src/lib/assets/media.ts",
+      "component": "production_lib",
+      "what": "storeExisting records a rendered file"
+    },
+    {
+      "path": "src/lib/assets/index.ts",
+      "component": "production_lib",
+      "what": "exports renderTemplate"
+    },
+    {
+      "path": "src/app/api/projects/[id]/assets/route.ts",
+      "component": "production_api",
+      "what": "render action"
+    },
+    {
+      "path": "src/components/AssetsBoard.tsx",
+      "component": "assets_ui",
+      "what": "template form, Render button with elapsed time, rendered clip label and link, hint on template cards"
+    },
+    {
+      "path": "tests/helpers.ts",
+      "component": "",
+      "what": "assets route helper shared by tests"
+    },
+    {
+      "path": "tests/assets.int.test.ts",
+      "component": "",
+      "what": "uses the shared assets helper"
+    },
+    {
+      "path": "tests/render.int.test.ts",
+      "component": "",
+      "what": "R8 real Remotion render of a 1 s clip checked with ffprobe"
+    },
+    {
+      "path": "README.md",
+      "component": "",
+      "what": "Phase 3 section: assets step, drop folder and naming, ComfyUI setup, templates and first-render Chrome download"
+    },
+    {
+      "path": "specs/Blog to Video Studio Product Spec.md",
+      "component": "",
+      "what": "build plan: step 3 is visual assets only (P0.8, built Dec 22), voiceover P0.7 moved to step 4"
+    },
+    {
+      "path": "src/lib/assets/render.ts",
+      "component": "production_lib",
+      "what": "Remotion's Chrome is copied to ~/Library/Caches/content-studio and run from there; errors name the failing step; ffprobe found outside PATH"
+    },
+    {
+      "path": "tests/chrome-copy.test.ts",
+      "component": "",
+      "what": "Chrome copy helper: concurrent calls and finished copy untouched"
+    },
+    {
+      "path": "src/components/useGenerateAll.ts",
+      "component": "assets_ui",
+      "what": "Picks the shots that need a brief or sketch and runs generate on them one at a time; stops on request or after 2 failures in a row"
+    },
+    {
+      "path": "src/components/GenerateAllBar.tsx",
+      "component": "assets_ui",
+      "what": "Generate all button, progress, Stop and the summary of failed shots"
+    },
+    {
+      "path": "src/components/AssetsBoard.tsx",
+      "component": "assets_ui",
+      "what": "Shows the Generate all bar above the shot grid"
+    },
+    {
+      "path": "src/lib/assets/comfy.ts",
+      "component": "production_lib",
+      "what": "1024x576/15-step workflow, 15-minute wait, AbortSignal, cancelComfyJob"
+    },
+    {
+      "path": "src/lib/assets/comfyLauncher.ts",
+      "component": "comfy_launcher",
+      "what": "status, start (fixed detached command), stop (own pid only)"
+    },
+    {
+      "path": "src/app/api/comfy/route.ts",
+      "component": "comfy_launcher",
+      "what": "GET status, POST start/stop, same-origin check"
+    },
+    {
+      "path": "src/components/ComfyPanel.tsx",
+      "component": "comfy_launcher",
+      "what": "Start/Stop ComfyUI panel on the Assets board"
+    },
+    {
+      "path": "src/components/useGenerateAll.ts",
+      "component": "assets_ui",
+      "what": "Stop aborts the shot in progress; not counted as a failure"
+    },
+    {
+      "path": "tests/comfy.int.test.ts",
+      "component": "comfy_launcher",
+      "what": "R14-R17 tests with a fake ComfyUI server and a fake install folder"
+    },
+    {
+      "path": "src/lib/assets/comfyView.ts",
+      "component": "comfy_launcher",
+      "what": "ComfyStatus type and the pure comfyView() used by the panel (R16, R18)"
+    },
+    {
+      "path": "src/lib/ai/generate.ts, src/lib/ai/prompts.ts, src/lib/ai/mock.ts",
+      "component": "production_lib",
+      "what": "generateBrief returns { brief, sketchPrompt }; SKETCH_PROMPT_RULES kept in code"
+    },
+    {
+      "path": "src/components/ImageViewer.tsx",
+      "component": "assets_ui",
+      "what": "Full-screen image with Fit/100/200/400% zoom, drag to pan, Esc to close"
+    }
+  ],
+  "review": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "requirement": "R10",
+      "title": "Stale assets can be approved; no way in the UI to rebuild slots after the storyboard changes",
+      "file": "src/lib/projects.ts",
+      "status": "fixed",
+      "fix": "Stale is now computed from the shot list (codes and visuals) against the approved storyboard; approval refused with 'The storyboard changed: rebuild the slots first'; board shows 'Rebuild slots from storyboard'. Test: R10 stale slots.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "requirement": "R11",
+      "title": "Uploads are fully buffered in memory; chunked uploads skip the size pre-check",
+      "file": "src/app/api/projects/[id]/media/route.ts",
+      "status": "fixed",
+      "fix": "Upload is the raw body (?ref=&name=, Content-Type), streamed to disk with a byte counter that aborts and deletes the partial file past the limit; setUploadLimit for tests. Tests: R11 chunked body cut off, 413 on declared size.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F3",
+      "severity": "major",
+      "requirement": "R11",
+      "title": "R11 has two 'shall's and a vague size limit; R2 joins two behaviours",
+      "file": "changes/002-production/design.json",
+      "status": "fixed",
+      "fix": "R2 and R11 reworded, R13 added; approved by Joel."
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "requirement": "R5",
+      "title": "Generate replaces the earlier brief when ComfyUI fails",
+      "file": "src/lib/assets/index.ts",
+      "status": "fixed",
+      "fix": "generate saves brief and sketch together after both succeed (brief only for templates). Test: R5 brief unchanged after sketch failure (mock brief differs per take).",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F5",
+      "severity": "minor",
+      "requirement": "R6",
+      "title": "Half-copied check relies on mtime only",
+      "file": "src/lib/assets/drop.ts",
+      "status": "fixed",
+      "fix": "Test now backdates the file's modified time by 1 h after appending and asserts it is not linked on that scan.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F6",
+      "severity": "minor",
+      "requirement": "R8",
+      "title": "Save accepts any template name; the board then crashes",
+      "file": "src/lib/assets/index.ts",
+      "status": "fixed",
+      "fix": "Template name is z.enum(TEMPLATE_NAMES); save runs parseFields; board lookup guarded. Test: R4 save with unknown name/bad fields refused.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F7",
+      "severity": "minor",
+      "requirement": "R8",
+      "title": "Chrome copy can race between two processes and blocks the server while copying",
+      "file": "src/lib/assets/render.ts",
+      "status": "fixed",
+      "fix": "Chrome copy is async (fs.promises.cp), unique partial folder, rename race falls back to the finished copy; setter removed; R8 test runs on the real default cache folder.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F8",
+      "severity": "minor",
+      "requirement": "R5",
+      "title": "ComfyUI job without an image waits 5 minutes; no response size cap",
+      "file": "src/lib/assets/comfy.ts",
+      "status": "fixed",
+      "fix": "Completed ComfyUI job without images fails at once naming ComfyUI; /view over 50 MB refused. Test: R5 fake server.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F9",
+      "severity": "minor",
+      "requirement": "R1",
+      "title": "R1 gate test skips the render action",
+      "file": "tests/assets.int.test.ts",
+      "status": "fixed",
+      "fix": "render added to the R1 gate loop.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F10",
+      "severity": "minor",
+      "requirement": "",
+      "title": "Linking a file reopens an approved assets step silently; duplicate codes hidden",
+      "file": "src/lib/assets/drop.ts",
+      "status": "fixed",
+      "fix": "Duplicates: the newest drop file is linked, older settled ones stay in drop/ listed as 'duplicate code' and are never linked later (see F16).",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F11",
+      "severity": "nit",
+      "requirement": "R11",
+      "title": "Stream route can 500 if the file disappears after the check",
+      "file": "src/app/api/projects/[id]/media/[mediaId]/route.ts",
+      "status": "fixed",
+      "fix": "Stream route returns 404 if the file vanishes (stat in try/catch). Test: vanished file gives 404.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F12",
+      "severity": "nit",
+      "requirement": "",
+      "title": "Project delete removes rows before the folder; DELETE has no error handling",
+      "file": "src/lib/projects.ts",
+      "status": "fixed",
+      "fix": "deleteProject removes the folder first, then rows; DELETE route wrapped in errorResponse.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F13",
+      "severity": "nit",
+      "requirement": "",
+      "title": "Chrome cache revision not in changes_after_approval",
+      "file": "changes/002-production/design.json",
+      "status": "fixed",
+      "fix": "Recorded in changes_after_approval, approved by Joel (option 1, Dec 22)."
+    },
+    {
+      "id": "F14",
+      "severity": "nit",
+      "requirement": "",
+      "title": "Dev server listens on all network interfaces with no login (pre-existing)",
+      "file": "package.json",
+      "status": "accepted",
+      "fix": "Pre-existing since Phase 1; offered to Joel as a separate change (bind to 127.0.0.1)."
+    },
+    {
+      "id": "F15",
+      "severity": "nit",
+      "requirement": "R8",
+      "title": "Render test checks the alpha format, not real transparency",
+      "file": "tests/render.int.test.ts",
+      "status": "fixed",
+      "fix": "R8 test extracts a frame with ffmpeg: corner alpha 0, centre alpha > 200.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F16",
+      "severity": "major",
+      "requirement": "R6",
+      "title": "With duplicate drop files, the older one replaces the newer link on the next scan",
+      "file": "src/lib/assets/drop.ts",
+      "status": "fixed",
+      "fix": "The shot records the modified time of the drop file behind its final (finalSourceMtime in the assets JSON); a drop file not newer than that is skipped, uploads clear it. Test: R6 duplicates, 4 further scans keep the newest linked.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F17",
+      "severity": "minor",
+      "requirement": "R10",
+      "title": "Slots not flagged out of date when only duration, asset type or on-screen text changes",
+      "file": "src/lib/pipeline.ts",
+      "status": "fixed",
+      "fix": "assetsMatchBoard also compares section title, on-screen text, duration and asset type. Test: R10 duration-only change makes slots stale, rebuild takes the new duration.",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F18",
+      "severity": "minor",
+      "requirement": "R8",
+      "title": "Async Chrome copy can delete a copy another render is running from",
+      "file": "src/lib/assets/render.ts",
+      "status": "fixed",
+      "fix": "ensureChromeCopy(srcDir, exeName, dest): in-memory promise shared per dest; a complete copy (marker) is never removed or replaced; own partial dropped if dest got complete; rm(dest) only when incomplete. Test: tests/chrome-copy.test.ts (concurrent calls, finished copy untouched, other process finishes first).",
+      "rechecked": "fixed (reviewer re-check)"
+    },
+    {
+      "id": "F19",
+      "severity": "major",
+      "requirement": "R7",
+      "title": "An upload can be replaced by an older drop file on the next scan",
+      "file": "src/lib/assets/index.ts",
+      "status": "fixed",
+      "fix": "Field renamed finalLinkedAt (assets JSON); an upload sets it to the upload time, a drop link to the file's modified time; only a drop file modified after it replaces the final. Test: R7 old duplicate left in drop/ does not replace an upload over 4 scans, a newer file does. Gap 1: currentVisual() picks the newer of final and render; the board shows 'Final file' or 'Rendered clip' (test: R7 newer of final and render).",
+      "rechecked": "fixed (reviewer final re-check)"
+    },
+    {
+      "id": "F20",
+      "severity": "major",
+      "requirement": "R15",
+      "title": "Generate all keeps running after leaving the Assets step, with no Stop",
+      "file": "src/components/useGenerateAll.ts",
+      "status": "fixed",
+      "fix": "Unmount effect sets stop and aborts the shot in progress (same path as Stop, which is unit tested). No React test library in the project, so the unmount itself has no test."
+    },
+    {
+      "id": "F21",
+      "severity": "major",
+      "requirement": "R16",
+      "title": "R16 had two 'shall's; the button and the Generate all wait had no test",
+      "file": "changes/002-production/design.json; src/lib/assets/comfyView.ts",
+      "status": "fixed",
+      "fix": "Split into R16 and R18 (pending Joel's sign-off). Panel view and readiness moved to the pure comfyView(); tests R16 and R18 in tests/comfy.int.test.ts."
+    },
+    {
+      "id": "F22",
+      "severity": "major",
+      "requirement": "R16",
+      "title": "A failed status call showed nothing; invalid COMFYUI_URL gave an unhandled 500",
+      "file": "src/components/ComfyPanel.tsx; src/app/api/comfy/route.ts",
+      "status": "fixed",
+      "fix": "Panel shows the error before any status; GET wrapped in errorResponse; urlParts throws a named error for an invalid URL."
+    },
+    {
+      "id": "F23",
+      "severity": "major",
+      "requirement": "R17",
+      "title": "Two quick Start presses could start two ComfyUIs and orphan one",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Shared in-flight start promise on globalThis and the pid file is claimed with 'wx' before spawning (empty claim older than 30 s is cleared). Test: two simultaneous starts spawn once."
+    },
+    {
+      "id": "F24",
+      "severity": "minor",
+      "requirement": "R17",
+      "title": "Pid check accepted any process with 'main.py' in its command line",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Pid record holds the install python path and start time; the command must contain '<python> main.py' and the process must have started no earlier than the record (2 s slack). A failing ps keeps the record. Test: a foreign live pid is left alone and the record removed."
+    },
+    {
+      "id": "F25",
+      "severity": "major",
+      "requirement": "R17",
+      "title": "Stop forgot the process before it exited",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "SIGTERM to the process group, wait up to 10 s, then SIGKILL; the pid file is removed only once the process is gone. Test: a fake that ignores SIGTERM is killed and the pid file removed."
+    },
+    {
+      "id": "F26",
+      "severity": "minor",
+      "requirement": "R16",
+      "title": "ComfyUI inherited every secret in the studio's environment",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Child env limited to PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TMPDIR, HF_HOME and PYTORCH_*."
+    },
+    {
+      "id": "F27",
+      "severity": "minor",
+      "requirement": "R16",
+      "title": "Same-origin check passed under DNS rebinding",
+      "file": "src/app/api/comfy/route.ts",
+      "status": "fixed",
+      "fix": "POST also requires the Origin hostname to be localhost, 127.0.0.1 or [::1]. Tests: rebinding name and LAN IP refused with 403."
+    },
+    {
+      "id": "F28",
+      "severity": "minor",
+      "requirement": "R15",
+      "title": "The 15-minute timeout was not tested",
+      "file": "src/lib/assets/comfy.ts; tests/comfy.int.test.ts",
+      "status": "fixed",
+      "fix": "makeSketchImage takes an optional time limit (default 15 min); test with 1.5 s asserts delete + interrupt and the message."
+    },
+    {
+      "id": "F29",
+      "severity": "minor",
+      "requirement": "R17",
+      "title": "No test that a process the studio did not start is left alone",
+      "file": "tests/comfy.int.test.ts",
+      "status": "fixed",
+      "fix": "Test added (live 'sleep 30' pid in the record)."
+    },
+    {
+      "id": "F30",
+      "severity": "minor",
+      "requirement": "",
+      "title": "Generate all had no requirement; tests reused R4/R5",
+      "file": "changes/002-production/design.json; src/components/useGenerateAll.test.ts",
+      "status": "fixed",
+      "fix": "R19 and R20 added (pending Joel's sign-off); tests renamed."
+    },
+    {
+      "id": "F31",
+      "severity": "note",
+      "requirement": "R15",
+      "title": "Stop during the brief leaves the local model drafting",
+      "file": "src/lib/assets/index.ts",
+      "status": "open",
+      "fix": "Deferred: the LLM router takes no abort signal yet; the result is discarded. Worth a small change later."
+    },
+    {
+      "id": "F32",
+      "severity": "note",
+      "requirement": "R15",
+      "title": "Older ComfyUI ignores prompt_id on /interrupt",
+      "file": "src/lib/assets/comfy.ts",
+      "status": "accepted",
+      "fix": "Interrupt only when our job is the running one; single-user Mac. Installed ComfyUI is 0.43.2."
+    },
+    {
+      "id": "F33",
+      "severity": "note",
+      "requirement": "R18",
+      "title": "Generate all blocked when only animated templates remain",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "accepted",
+      "fix": "As R18 states; revisit if Joel wants it."
+    },
+    {
+      "id": "F34",
+      "severity": "note",
+      "requirement": "",
+      "title": "Status shows home and log paths to the LAN; log grows without limit",
+      "file": "src/lib/assets/comfyLauncher.ts",
+      "status": "fixed",
+      "fix": "Log truncated at start when over 10 MB. Path exposure covered by F14 (bind to 127.0.0.1), still offered separately."
+    },
+    {
+      "id": "F35",
+      "severity": "blocker",
+      "requirement": "R22",
+      "title": "Old projects crashed the board: raw assets JSON had no sketchPrompt",
+      "file": "src/lib/projects.ts",
+      "status": "fixed",
+      "fix": "getSteps runs the assets step through its schema so defaults are filled. Test: an old-shape row loads with sketchPrompt \"\" (view and steps). Checked on Joel's real project: 46 shots load."
+    },
+    {
+      "id": "F36",
+      "severity": "major",
+      "requirement": "R19",
+      "title": "Generate all re-drafted old shots and overwrote their brief",
+      "file": "src/lib/assets/index.ts; src/components/useGenerateAll.ts",
+      "status": "fixed",
+      "fix": "New 'prompt' action (writeSketchPrompt) drafts only the sketch prompt; generateActionFor picks it for shots with a brief. Tests: unit + integration (edited brief kept)."
+    },
+    {
+      "id": "F37",
+      "severity": "major",
+      "requirement": "R22",
+      "title": "In Safari the first Draw click after an edit was lost",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "fixed",
+      "fix": "Pointer-down flag on Draw instead of relatedTarget. Not covered by Playwright (Chromium only)."
+    },
+    {
+      "id": "F38",
+      "severity": "minor",
+      "requirement": "R22",
+      "title": "An edit could stay unsaved when Draw was pressed but not clicked",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "fixed",
+      "fix": "Draw's onBlur saves a pending edit when the press did not become a click."
+    },
+    {
+      "id": "F39",
+      "severity": "minor",
+      "requirement": "R23",
+      "title": "Viewer pulled focus every 5 s; no focus return, Tab trap or scroll lock",
+      "file": "src/components/ImageViewer.tsx",
+      "status": "fixed",
+      "fix": "onClose kept in a ref (and stable in the board); focus Close once, trap Tab, lock body scroll, return focus to the opener; the dark area beside the image closes it."
+    },
+    {
+      "id": "F40",
+      "severity": "minor",
+      "requirement": "R18",
+      "title": "R18 test misnamed; nothing ties comfyReady to the Draw button",
+      "file": "tests/comfy.int.test.ts",
+      "status": "fixed",
+      "fix": "Renamed. The Draw button gate itself is not testable in e2e (mock images are always ready); comfyView().ready is tested."
+    },
+    {
+      "id": "F41",
+      "severity": "minor",
+      "requirement": "R22",
+      "title": "Test names claimed more than they checked",
+      "file": "tests/assets.int.test.ts; e2e/assets.spec.ts",
+      "status": "fixed",
+      "fix": "R22 name trimmed; e2e clicks Fit/100/200/400% and closes from the backdrop."
+    },
+    {
+      "id": "F42",
+      "severity": "minor",
+      "requirement": "R4",
+      "title": "Sketch prompt language vs project language; sketchPrompt optional in the model schema",
+      "file": "src/lib/ai/prompts.ts; src/lib/ai/generate.ts",
+      "status": "fixed",
+      "fix": "Rules say brief in the project language, sketchPrompt in English only; sketchPrompt required in BriefGen (empty still falls back to the shot's visual)."
+    },
+    {
+      "id": "F43",
+      "severity": "note",
+      "requirement": "R4",
+      "title": "Per-shot Generate replaces an edited sketch prompt without asking",
+      "file": "src/lib/assets/index.ts",
+      "status": "fixed",
+      "fix": "Joel chose a confirmation: Generate asks before replacing an edited prompt (saved or being typed); Cancel keeps it. R24, tests in assets.int and e2e."
+    },
+    {
+      "id": "F44",
+      "severity": "note",
+      "requirement": "R19",
+      "title": "A blur save during Generate all cleared the busy marker",
+      "file": "src/components/AssetsBoard.tsx",
+      "status": "fixed",
+      "fix": "Brief and sketch prompt boxes are locked while Generate all runs."
+    }
+  ],
+  "timeline": [
+    {
+      "agent": "lead",
+      "step": "design brief",
+      "start": "2026-12-21T22:10:00Z",
+      "end": "2026-12-21T22:35:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "design revision: visuals only",
+      "start": "2026-12-21T22:40:00Z",
+      "end": "2026-12-21T22:50:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "architecture approval",
+      "start": "2026-12-21T22:50:00Z",
+      "end": "2026-12-22T00:00:00Z"
+    },
+    {
+      "agent": "builder",
+      "step": "group 2 + Chrome fix",
+      "start": "2026-12-22T00:30:00Z",
+      "end": "2026-12-22T05:40:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "review",
+      "start": "2026-12-22T05:45:00Z",
+      "end": "2026-12-22T06:05:00Z"
+    },
+    {
+      "agent": "builder",
+      "step": "fix F1-F15",
+      "start": "2026-12-22T06:10:00Z",
+      "end": "2026-12-22T06:25:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "re-check",
+      "start": "2026-12-22T06:27:00Z",
+      "end": "2026-12-22T06:40:00Z"
+    },
+    {
+      "agent": "builder",
+      "step": "fix F16-F19",
+      "start": "2026-12-22T06:45:00Z",
+      "end": "2026-12-22T07:30:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "final re-check: no open findings, R1-R13 each proven",
+      "start": "2026-12-22T07:35:00Z",
+      "end": "2026-12-22T07:45:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Generate all (builder unavailable in this session)",
+      "start": "2026-12-23T00:00:00Z",
+      "end": "2026-12-23T00:30:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Sketch fit for 16 GB + Start ComfyUI button (builder unavailable in this session)",
+      "start": "2026-12-23T05:20:00Z",
+      "end": "2026-12-23T05:35:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "Review of Generate all + ComfyUI launcher (4726775, 4b87e89)",
+      "start": "2026-12-23T05:31:00Z",
+      "end": "2026-12-23T05:34:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Fix F20-F30, F34 (builder unavailable in this session)",
+      "start": "2026-12-23T05:34:00Z",
+      "end": "2026-12-23T05:42:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Sketch prompts + image viewer (builder unavailable in this session)",
+      "start": "2026-12-23T06:00:00Z",
+      "end": "2026-12-23T06:25:00Z"
+    },
+    {
+      "agent": "reviewer",
+      "step": "Review of sketch prompts + viewer (c5cfb16)",
+      "start": "2026-12-23T06:26:00Z",
+      "end": "2026-12-23T06:29:00Z"
+    },
+    {
+      "agent": "lead",
+      "step": "Fix F35-F42, F44",
+      "start": "2026-12-23T06:29:00Z",
+      "end": "2026-12-23T06:45:00Z"
+    }
+  ],
+  "design_revisions": [
+    {
+      "at": "2026-12-22",
+      "by": "Joel",
+      "what": "Narration and audio move to post-production (Phase 4). Phase 3 is visual assets only: voiceover step, voice server and audio removed from this design."
+    },
+    {
+      "at": "2026-12-22",
+      "by": "Joel",
+      "what": "Remotion's Chrome runs from ~/Library/Caches/content-studio because Chrome cannot run from inside ~/Documents"
+    }
+  ],
+  "review_security_checks": "All pass except upload size handling (F2). Upload names, project-scoped and realpath-checked streaming, drop-folder matching, delete inside DATA_DIR, template validation and execFile for ffprobe are sound."
+}

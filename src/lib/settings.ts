@@ -1,11 +1,12 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { DEFAULT_CLAUDE_MODEL, DEFAULT_LOCAL_MODEL } from "./config";
-import type { StepKey } from "./pipeline";
 
 export type Provider = "ollama" | "anthropic" | "mock";
 export type ModelChoice = { provider: Provider; model: string };
-export type AiStep = Exclude<StepKey, "article">;
+/** Steps that call a model. "brief" writes the brief of one shot in the assets step. */
+export type PipelineAiStep = "narrative" | "beats" | "hooks" | "script" | "storyboard";
+export type AiStep = PipelineAiStep | "brief";
 
 export type Settings = {
   models: Record<AiStep, ModelChoice>;
@@ -18,7 +19,7 @@ export function defaultSettings(): Settings {
     model: DEFAULT_LOCAL_MODEL,
   };
   return {
-    models: { narrative: local, beats: local, hooks: local, script: local, storyboard: local },
+    models: { narrative: local, beats: local, hooks: local, script: local, storyboard: local, brief: local },
     prompts: {},
   };
 }

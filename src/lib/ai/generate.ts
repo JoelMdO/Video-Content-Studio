@@ -1,7 +1,7 @@
 import { generateText, Output } from "ai";
 import type { z } from "zod";
 import { getModel } from "./router";
-import { DEFAULT_PROMPTS, LANGUAGE_NAMES } from "./prompts";
+import { DEFAULT_PROMPTS, LANGUAGE_NAMES, SKETCH_PROMPT_RULES } from "./prompts";
 import type { ModelChoice, AiStep } from "../settings";
 import {
   BeatsSchema, HooksSchema, NarrativeSchema, ScriptSectionSchema, ShotSchema,
@@ -197,6 +197,34 @@ export async function generateStoryboard(
   return { data: { sections }, prompt: system, model: label(choice) };
 }
 
+const BriefGen = zod.object({ brief: zod.string(), sketchPrompt: zod.string() }); // required, so models do not skip it
+
+export type BriefResult = { brief: string; sketchPrompt: string };
+
+export type BriefInput = {
+  code: string; sectionTitle: string; narration: string; visual: string; onScreenText: string; durationSec: number; assetTypeLabel: string;
+};
+
+/** The brief of one shot, written from the shot and the script section it belongs to. */
+export async function generateBrief(choice: ModelChoice, ctx: Pick<Ctx, "language" | "instructions"> & { title: string }, shot: BriefInput): Promise<GenResult<BriefResult>> {
+  const system = `${ctx.instructions || DEFAULT_PROMPTS.brief}\n${langLine(ctx.language)}\n${SKETCH_PROMPT_RULES}`;
+  const prompt = `Video: ${ctx.title}\n\n<script_section>\n${shot.sectionTitle}\nNarration: ${shot.narration}\n</script_section>\n\n<shot>\nShot ${shot.code}, ${shot.durationSec} seconds, asset type: ${shot.assetTypeLabel}.\nWhat we see: ${shot.visual}\nOn-screen text: ${shot.onScreenText || "none"}\n</shot>`;
+  const out = await structured(choice, BriefGen, system, prompt, "brief").catch((e) => {
+    throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) failed to write the brief: ${e instanceof Error ? e.message : String(e)}`);
+  });
+  const brief = out.brief.trim().slice(0, 4000);
+  if (!brief) throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) returned an empty brief.`);
+  // an empty draft falls back to the shot's own short description
+  const sketchPrompt = (out.sketchPrompt.trim() || shot.visual).replace(/\s+/g, " ").slice(0, 1000);
+  return { data: { brief, sketchPrompt }, prompt: system, model: label(choice) };
+}
+
 function label(c: ModelChoice) {
   return `${c.provider}:${c.model}`;
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : (Review F42: sketchPrompt required in the schema; brief language vs English prompt made explicit.) generateBrief also drafts the shot's sketch prompt (short, English, one subject, no colour or text).
+// Impact     : Returns { brief, sketchPrompt } instead of a string; callers in src/lib/assets/index.ts updated.
