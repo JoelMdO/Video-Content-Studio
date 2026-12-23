@@ -419,10 +419,10 @@
     }
   ],
   "approval": {
-    "status": "pending",
-    "by": null,
-    "at": null,
-    "notes": ""
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-23",
+    "notes": "Approved with the defaults: Q1 1920x1080 at 30 fps; Q2 word-count captions for uploads now, Whisper later; Q3 0.3 s between sentences. A2 downloads allowed for T1."
   },
   "changes_after_approval": [],
   "implementation": [],
