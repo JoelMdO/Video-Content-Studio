@@ -8,7 +8,13 @@ import { listDrop } from "./drop";
 import { getSettings } from "../settings";
 import { generateBrief } from "../ai/generate";
 import { makeSketchImage } from "./comfy";
-import { storeBuffer } from "./media";
+import { getMedia, mediaFolder, resolveMediaPath, storeBuffer, storeExisting } from "./media";
+import fs from "node:fs";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { ffmpeg } from "../voice/audio";
+import { CONFIRM_SKETCH_FINAL } from "./messages";
 import { z } from "zod";
 import { parseFields } from "../../remotion/templates";
 import { currentVisual } from "./visual";
@@ -97,6 +103,83 @@ export function linkFinal(projectId: string, code: string, mediaId: string) {
   updateShots(projectId, { [code]: (s) => ({ ...s, finalId: mediaId, finalLinkedAt: Date.now() }) });
 }
 
+export { CONFIRM_SKETCH_FINAL };
+
+/** 008 R9: finals change only while the visual assets are a draft. */
+function requireDraftAssets(projectId: string) {
+  if (requireAssets(projectId).status === "approved") throw new Error("The visual assets are approved: reopen them to change a final.");
+}
+
+/**
+ * 008 R5: the shot's sketch as a new 1920x1080 PNG of its own (lanczos upscale, cropped to fill), recorded as a final made
+ * from the sketch. Returns the media id (not yet linked).
+ */
+async function sketchToFinalFile(projectId: string, shot: AssetShot) {
+  const row = shot.sketchId ? getMedia(projectId, shot.sketchId) : undefined;
+  const file = row ? resolveMediaPath(row) : null;
+  if (!row || !file) throw new Error(`The sketch of ${shot.code} is missing: draw it again.`);
+  const out = path.join(mediaFolder(projectId), `${nanoid(12)}.png`);
+  try {
+    await ffmpeg(["-i", file, "-vf", "scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1920:1080,setsar=1", "-frames:v", "1", out]);
+  } catch (err) {
+    fs.rmSync(out, { force: true });
+    throw err;
+  }
+  return storeExisting({ projectId, role: "final", ref: shot.code, source: "sketch", ext: ".png", ...(row.model ? { model: row.model } : {}) }, out, "image/png", "image");
+}
+
+/** Removes a media file and its row (a sketch final that was not linked). */
+function discardMedia(projectId: string, mediaId: string) {
+  const row = getMedia(projectId, mediaId);
+  const file = row ? resolveMediaPath(row) : null;
+  if (file) fs.rmSync(file, { force: true });
+  db.delete(schema.media).where(eq(schema.media.id, mediaId)).run();
+}
+
+/**
+ * Links a sketch final (finalLinkedAt is kept, so a real final dropped later still wins). With onlyIfEmpty, a final or
+ * clip linked meanwhile is kept. Returns whether it was linked; an unused file and row are removed.
+ */
+function linkSketchFinal(projectId: string, code: string, mediaId: string, onlyIfEmpty: boolean) {
+  try {
+    updateShots(projectId, { [code]: (s) => (onlyIfEmpty && (s.finalId || s.renderId) ? s : { ...s, finalId: mediaId }) });
+  } catch (err) {
+    discardMedia(projectId, mediaId);
+    throw err;
+  }
+  const linked = findShot(projectId, code).finalId === mediaId;
+  if (!linked) discardMedia(projectId, mediaId);
+  return linked;
+}
+
+/** 008 R1, R2, R8, R9: the shot's sketch becomes its final; a final or rendered clip it has is only replaced when confirmed. */
+export async function sketchAsFinal(projectId: string, code: string, replace: boolean) {
+  requireDraftAssets(projectId);
+  const shot = findShot(projectId, code);
+  if (shot.assetType === "animated-template") throw new Error(`Shot ${code} is an animated template: render it instead.`);
+  if (!shot.sketchId) throw new Error(`Shot ${code} has no sketch yet: draw it first.`);
+  if ((shot.finalId || shot.renderId) && !replace) throw new Error(CONFIRM_SKETCH_FINAL);
+  const mediaId = await sketchToFinalFile(projectId, shot);
+  linkSketchFinal(projectId, code, mediaId, false);
+  console.log("[assets] sketch as final project=%s shot=%s", projectId, code);
+}
+
+/** 008 R3, R4: every shot with a sketch and no final or rendered clip gets its sketch as final; the shots without a sketch are named. */
+export async function sketchesAsFinals(projectId: string) {
+  requireDraftAssets(projectId);
+  const todo = requireAssets(projectId).data.shots.filter((s) => s.assetType !== "animated-template" && !s.finalId && !s.renderId);
+  const done: string[] = [];
+  const skipped: string[] = [];
+  for (const shot of todo) {
+    if (!shot.sketchId) { skipped.push(shot.code); continue; }
+    const mediaId = await sketchToFinalFile(projectId, shot);
+    // a final linked meanwhile (upload, drop) is kept: only an empty slot is filled
+    if (linkSketchFinal(projectId, shot.code, mediaId, true)) done.push(shot.code);
+  }
+  console.log("[assets] sketches as finals project=%s done=%d skipped=%d", projectId, done.length, skipped.length);
+  return { done, skipped };
+}
+
 export { requireAssets, startAssets, findShot } from "./store";
 export { scanDrop } from "./drop";
 export { renderTemplate } from "./render";
@@ -118,7 +201,7 @@ export function assetsView(projectId: string) {
     unmatched: drop.unmatched,
     waiting: drop.waiting,
     approved: status === "approved",
-    media: Object.fromEntries(rows.filter((r) => r.projectId === projectId).map((r) => [r.id, { kind: r.kind }])),
+    media: Object.fromEntries(rows.filter((r) => r.projectId === projectId).map((r) => [r.id, { kind: r.kind, source: r.source }])),
   };
 }
 
@@ -130,5 +213,6 @@ export function assetsView(projectId: string) {
 // Impact     : makeSketch and drawSketch take an optional AbortSignal. generateSlot no longer draws (no ComfyUI needed) and saves
 //              brief + sketchPrompt together. EditsSchema accepts sketchPrompt (max 1000).
 //              Review F36: writeSketchPrompt drafts only the prompt, keeping an existing (maybe edited) brief.
+//              008 (2026-12-25): sketchAsFinal and sketchesAsFinals save a shot's sketch as its final (1920x1080 PNG, source "sketch").
 //              Joel: a saved prompt edit sets sketchPromptEdited; an AI draft clears it (the board confirms before replacing).
 //              006: currentVisual moved to ./visual (pure, so the step rules in projects.ts can use it); re-exported here.

@@ -146,9 +146,27 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   await page.getByRole("button", { name: "Approve & continue" }).click();
   await expect(page.getByText(/Cannot approve:.*S01-02/)).toBeVisible();
 
+  await test.step("008 R2: replacing a real final with the sketch asks first; dismissing keeps the final", async () => {
+    page.once("dialog", (d) => { expect(d.message()).toContain("Replace the final of S01-01 with its sketch?"); d.dismiss(); });
+    await page.getByTestId("sketch-final-S01-01").click();
+    await expect(slot).toContainText("Final file");
+  });
+
+  let skipped: string[] = [];
+  await test.step("008 R3, R4, R6: use sketches for all missing finals; the shots without a sketch are named", async () => {
+    await page.getByTestId("sketch-finals").click();
+    const result = page.getByTestId("sketch-finals-result");
+    await expect(result).toContainText("Used the sketch as final for");
+    await expect(page.getByTestId("slot-S01-02")).toContainText("Final: sketch");
+    await expect(page.getByTestId("slot-S02-01")).toContainText("Empty"); // no sketch: skipped
+    skipped = (await result.textContent())!.match(/skipped: (.*)\./)![1].split(", ");
+    expect(skipped).toContain("S02-01");
+    await expect(page.getByTestId("sketch-finals")).toBeDisabled(); // nothing left with a sketch
+  });
+
   // upload a final for every other shot
   const codes = (await page.getByTestId("checklist").locator("span.font-mono").allTextContents());
-  expect(codes).toHaveLength(total - 1);
+  expect(codes).toEqual(skipped);
   for (const code of codes) {
     await page.getByLabel(`Upload final for ${code}`).setInputFiles({ name: `${code}.png`, mimeType: "image/png", buffer: PNG });
     await expect(page.getByTestId(`slot-${code}`)).toContainText("Final file");

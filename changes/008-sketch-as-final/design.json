@@ -161,7 +161,8 @@
         "R8",
         "R9"
       ],
-      "group": 1
+      "group": 1,
+      "done": true
     },
     {
       "id": "T2",
@@ -171,7 +172,8 @@
         "R6",
         "R7"
       ],
-      "group": 2
+      "group": 2,
+      "done": true
     }
   ],
   "test_plan": {
@@ -218,6 +220,32 @@
     {
       "at": "2026-12-25",
       "what": "Joel approved with the recommendations."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Implementation T1-T2 done."
     }
-  ]
+  ],
+  "implementation": {
+    "files": [
+      "src/lib/assets/index.ts (sketchAsFinal, sketchesAsFinals, view media source)",
+      "src/lib/assets/messages.ts (new)",
+      "src/lib/assets/media.ts (source 'sketch')",
+      "src/app/api/projects/[id]/assets/route.ts (sketch-final, sketch-finals)",
+      "src/lib/export/package.ts (report line)",
+      "src/components/AssetsBoard.tsx",
+      "README.md",
+      "tests/sketch-final.int.test.ts (new), e2e/assets.spec.ts"
+    ],
+    "notes": [
+      "finalLinkedAt is left as it was, so a real final dropped later (newer than the last dropped one) still replaces the sketch final.",
+      "The bulk action only fills slots that are still empty when it links, so an upload or drop made meanwhile is kept."
+    ],
+    "checks": {
+      "tsc": "pass",
+      "eslint": "pass",
+      "vitest": "125 passed",
+      "playwright": "5 passed"
+    }
+  }
 }
