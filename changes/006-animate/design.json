@@ -402,12 +402,16 @@
       "id": "CA2",
       "what": "R9 reworded as one EARS sentence: \"If any shot with a preset other than 'none' has no clip or a stale clip, then the system shall refuse to approve Animate and name those shots.\" Same behaviour.",
       "was": "The system shall refuse to approve Animate while any shot with a preset other than 'none' has no clip or a stale clip, and shall name those shots.",
-      "status": "waiting for Joel"
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-24"
     },
     {
       "id": "CA3",
       "what": "The Animate route reads its view with GET instead of a 'scan' action, and also takes approve and unapprove (same checks as the steps route). Depth and render are refused from other sites.",
-      "status": "waiting for Joel"
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-24"
     }
   ],
   "review": {
