@@ -138,6 +138,7 @@ function stillFile(projectId: string, mediaId: string) {
 export async function makeDepth(projectId: string, code: string, signal?: AbortSignal) {
   inputs(projectId);
   requireDraft(projectId);
+  requireNoAiJob();
   const e = entryOf(projectId, code);
   const { row, file } = stillFile(projectId, e.stillId);
   // a name of its own, so two depth jobs never read each other's still in ComfyUI's input folder (review F92)
@@ -278,6 +279,11 @@ export function newSeed(projectId: string, code: string) {
 
 export { CONFIRM_REPLACE, VOICE_BUSY };
 
+/** ComfyUI and the memory are taken while AI motion runs: depth maps wait instead of timing out in ComfyUI's queue (review F101). */
+function requireNoAiJob() {
+  if (aiJobs.current) throw new Error(`AI motion is running for ${aiJobs.current.code}: wait for it or stop it first.`);
+}
+
 /** 007 R9: the AI motion job in progress (one at a time on this Mac: ComfyUI and the memory allow no more). */
 type AiJob = { projectId: string; code: string; startedAt: number; step: number; total: number; phase: "generating" | "building" };
 const aiJobs = ((globalThis as Record<string, unknown>).__aiMotionJob ??= { current: null }) as { current: AiJob | null };
@@ -306,21 +312,23 @@ export async function generateMotion(projectId: string, code: string, signal?: A
   if (state.stillChanged) throw new Error(`The visual of ${code} changed: click Rebuild from assets first.`);
   if (!readyToGenerate(e, state)) throw new Error(`Shot ${code} has no motion prompt: write one or click Draft motion prompt.`);
   if (aiJobs.current) throw new Error(`AI motion is already running for ${aiJobs.current.code}: wait for it or stop it.`);
-  const voice = await voiceEngineStatus().catch(() => null);
-  if (voice?.running) throw new Error(VOICE_BUSY);
-  if (e.seed === undefined) {
-    updateEntries(projectId, { [code]: (x) => ({ ...x, seed: x.seed ?? randomInt(0, 2 ** 31 - 1) }) });
-    e = entryOf(projectId, code);
-  }
-
+  // claimed before any await, so two requests can never both start a job (review F101)
   const job: AiJob = { projectId, code, startedAt: Date.now(), step: 0, total: 0, phase: "generating" };
   aiJobs.current = job;
-  const still = stillFile(projectId, e.stillId);
-  const clip = path.join(mediaFolder(projectId), `${nanoid(12)}.mov`);
-  const preview = path.join(mediaFolder(projectId), `${nanoid(12)}.mp4`);
+  let clip = "";
+  let preview = "";
   let dir: string | null = null;
   let model = "";
   try {
+    const voice = await voiceEngineStatus().catch(() => null);
+    if (voice?.running) throw new Error(VOICE_BUSY);
+    if (e.seed === undefined) {
+      updateEntries(projectId, { [code]: (x) => ({ ...x, seed: x.seed ?? randomInt(0, 2 ** 31 - 1) }) });
+      e = entryOf(projectId, code);
+    }
+    const still = stillFile(projectId, e.stillId);
+    clip = path.join(mediaFolder(projectId), `${nanoid(12)}.mov`);
+    preview = path.join(mediaFolder(projectId), `${nanoid(12)}.mp4`);
     let frames: Buffer[];
     let fps: number;
     if (imageIsMocked()) {
@@ -343,29 +351,46 @@ export async function generateMotion(projectId: string, code: string, signal?: A
     if (signal?.aborted) throw new Error("stopped");
     job.phase = "building";
     dir = writeFrames(frames);
-    await framesToClip(dir, frames.length, fps, state.frames, clip);
+    // Stop while the clip is built kills ffmpeg and keeps the earlier clip (review F99)
+    await framesToClip(dir, frames.length, fps, state.frames, clip, signal);
+    if (signal?.aborted) throw new Error("stopped");
     const probe = await probeClip(clip);
     if (probe.codec !== "prores" || !/hq/i.test(probe.profile) || probe.width !== 1920 || probe.height !== 1080) {
       throw new Error(`the clip is ${probe.codec} ${probe.profile} ${probe.width}x${probe.height}, not 1920x1080 ProRes 422 HQ`);
     }
-    await makePreview(clip, preview);
+    await makePreview(clip, preview, signal);
+    if (signal?.aborted) throw new Error("stopped");
   } catch (err) {
-    fs.rmSync(clip, { force: true });
-    fs.rmSync(preview, { force: true });
+    if (clip) fs.rmSync(clip, { force: true });
+    if (preview) fs.rmSync(preview, { force: true });
     if (signal?.aborted) throw new Error(`Stopped: the AI motion of ${code} was cancelled.`);
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(/^(ComfyUI|AI motion|Stopped)/.test(msg) ? msg : `AI motion failed: ${msg}`);
+    throw new Error(/^(ComfyUI|AI motion|Stopped|The voice engine|The still)/.test(msg) ? msg : `AI motion failed: ${msg}`);
   } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
-    aiJobs.current = null;
+    if (aiJobs.current === job) aiJobs.current = null;
   }
   const generated = e;
   const info = { projectId, ref: code, source: "ai" as const, model, prompt: JSON.stringify({ prompt: generated.motionPrompt.trim(), seed: generated.seed }) };
   const clipId = storeExisting({ ...info, role: "motion", ext: ".mov" }, clip, "video/quicktime", "video");
-  const previewId = storeExisting({ ...info, role: "motion-preview", ext: ".mp4" }, preview, "video/mp4", "video");
+  let previewId = "";
+  try {
+    previewId = storeExisting({ ...info, role: "motion-preview", ext: ".mp4" }, preview, "video/mp4", "video");
+  } catch (err) {
+    discardMedia(projectId, clipId);
+    fs.rmSync(preview, { force: true });
+    throw err;
+  }
   console.log("[animate] ai motion project=%s shot=%s seed=%d frames=%d ms=%d", projectId, code, generated.seed, state.frames, Date.now() - job.startedAt);
   try {
-    linkOrDiscard(projectId, clipId, () => updateEntries(projectId, { [code]: (x) => ({ ...x, clipId, previewId, clipKey: clipKeyOf(generated, state.frames) }) }));
+    // only onto the same shot still on AI motion from the same still; otherwise the earlier clip stays (review F103)
+    linkOrDiscard(projectId, clipId, () => {
+      const now = entryOf(projectId, code);
+      if (!isAiMotion(now.preset) || now.stillId !== generated.stillId) {
+        throw new Error(`The move or the still of ${code} changed while the AI motion was generated: the new clip was not kept.`);
+      }
+      updateEntries(projectId, { [code]: (x) => ({ ...x, clipId, previewId, clipKey: clipKeyOf(generated, state.frames) }) });
+    });
   } catch (err) {
     discardMedia(projectId, previewId);
     throw err;
@@ -402,3 +427,5 @@ export function animateView(projectId: string) {
 //              007 (2026-12-24): AI motion: draftMotionPrompt (asks before replacing Joel's prompt), newSeed, generateMotion
 //              (Wan 2.2 in ComfyUI or mock frames, then ProRes clip + H.264 preview; refused while the voice engine runs;
 //              one job at a time with its progress in aiJob), aiMotionStatus. renderMove refuses AI motion shots.
+//              Review F99-F106: the lock is claimed before any await and always released; Stop while building kills ffmpeg;
+//              a clip is only linked to the same still on AI motion; depth maps wait while AI motion runs; no orphan rows.

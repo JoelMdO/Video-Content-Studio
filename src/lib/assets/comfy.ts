@@ -81,6 +81,8 @@ type Job = {
 
 type ImageRef = { filename: string; subfolder: string; type: string };
 const MAX_FRAMES = 400;
+/** All frames of one job together (73 draft frames are about 50 MB): a wrong workflow cannot fill the Mac's memory (review F104). */
+const MAX_FRAMES_BYTES = 1024 * 1024 * 1024;
 
 async function download(base: string, image: ImageRef) {
   const q = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: image.type });
@@ -161,9 +163,15 @@ async function runJob(base: string, workflow: unknown, job: Job): Promise<{ data
         if (images.length && (!job.all || done)) {
           if (images.length > MAX_FRAMES) throw new Error(`ComfyUI (${base}) returned ${images.length} images; at most ${MAX_FRAMES} are accepted.`);
           const out: { data: Buffer; mime: string }[] = [];
+          let bytes = 0;
           for (const image of job.all ? images : images.slice(0, 1)) {
             if (job.signal?.aborted) throw stopped(job.noun);
-            out.push(await download(base, image));
+            const got = await download(base, image);
+            // frames are written as PNG files and joined by ffmpeg: only PNG is accepted
+            if (job.all && got.mime !== "image/png") throw new Error(`ComfyUI (${base}) returned a ${got.mime} frame; only PNG frames are accepted.`);
+            bytes += got.data.length;
+            if (bytes > MAX_FRAMES_BYTES) throw new Error(`ComfyUI (${base}) returned more than 1 GB of frames; they were refused.`);
+            out.push(got);
           }
           return out;
         }
@@ -356,3 +364,4 @@ export async function makeWanFrames(
 //              and runs Depth Anything V2 (R4), and says when the node is missing (R5). Sketch messages are unchanged.
 //              007 (2026-12-24): runJob can collect every frame and report progress over ComfyUI's websocket; Wan 2.2 TI2V 5B
 //              workflow (wanWorkflow), model check naming the missing pieces (wanMissing, R7) and makeWanFrames (R4, R9).
+//              Review F104: frames must be PNG and 1 GB at most in all.

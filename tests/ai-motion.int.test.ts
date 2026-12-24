@@ -10,6 +10,7 @@ import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
 import { WAN_ENCODER, WAN_MODEL, WAN_VAE, WAN_WORKFLOW } from "@/lib/assets/comfy";
 import { clipKeyOf } from "@/lib/animate/rules";
+import { aiFramesAt30, framesToClip, writeFrames } from "@/lib/animate/motion-ai";
 import { CONFIRM_REPLACE, VOICE_BUSY } from "@/lib/animate/messages";
 import type { AnimateShot } from "@/lib/pipeline";
 import { animate, exportAction, history, projectWithApprovedVoiceover } from "./helpers";
@@ -35,6 +36,13 @@ const probe = (file: string) => JSON.parse(execFileSync("ffprobe", ["-v", "error
 const mediaRow = (id: string) => db.select().from(schema.media).all().find((m) => m.id === id)!;
 const entry = async (id: string, code = "S01-01") => (await history(id, "animate"))[0].data.shots.find((x: { code: string }) => x.code === code);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Frame n of a clip, small and grey, as bytes. */
+const frameAt = (file: string, n: number) => execFileSync("ffmpeg", ["-v", "error", "-i", file, "-vf", `select=eq(n\\,${n}),scale=96:54`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], { env: { ...process.env, PATH: ENV_PATH } });
+const diff = (a: Buffer, b: Buffer) => a.reduce((t, x, i) => t + Math.abs(x - b[i]), 0) / a.length;
+async function view(id: string) {
+  const { GET } = await import("@/app/api/projects/[id]/animate/route");
+  return (await GET(new Request("http://localhost:3000/api"), { params: Promise.resolve({ id }) } as never)).json();
+}
 
 /** A port nothing listens on, so the real voice engine of this Mac (if running) is never asked. */
 async function closedPort() {
@@ -236,9 +244,8 @@ describe("007 AI motion: generate", () => {
       let progress: unknown = null;
       for (let i = 0; i < 40 && !progress; i++) {
         await sleep(100);
-        const { GET } = await import("@/app/api/projects/[id]/animate/route");
-        const view = await (await GET(new Request("http://localhost:3000/api"), { params: Promise.resolve({ id }) } as never)).json();
-        if (view.aiJob?.total) progress = view.aiJob;
+        const v = await view(id);
+        if (v.aiJob?.total) progress = v.aiJob;
       }
       const r = await pending; // first, so a failed check below never leaves the job running
       expect(progress).toMatchObject({ code: "S01-01", step: 3, total: 20, phase: "generating" });
@@ -329,4 +336,80 @@ describe("007 AI motion: generate", () => {
       await new Promise((r) => voice.close(r));
     }
   });
+
+  it("R10 (review F99): Stop while the clip is being built keeps the earlier clip", async () => {
+    const id = await aiShot("s2.png");
+    expect((await animate(id, { action: "generate-motion", code: "S01-01" })).status).toBe(200);
+    const before = await entry(id);
+    const ctrl = new AbortController();
+    const pending = animate(id, { action: "generate-motion", code: "S01-01" }, ctrl.signal);
+    let building = false;
+    for (let i = 0; i < 200 && !building; i++) {
+      await sleep(25);
+      building = (await view(id)).aiJob?.phase === "building";
+    }
+    expect(building).toBe(true);
+    ctrl.abort();
+    const r = await pending;
+    expect(r.json.error).toContain("Stopped: the AI motion of S01-01 was cancelled");
+    const after = await entry(id);
+    expect([after.clipId, after.previewId]).toEqual([before.clipId, before.previewId]);
+    const rows = db.select().from(schema.media).all().filter((m) => m.projectId === id && (m.role === "motion" || m.role === "motion-preview"));
+    expect(rows.length).toBe(2);
+    expect((await view(id)).aiJob).toBeNull();
+  }, 120_000);
+
+  it("one job at a time (review F100, F101): two requests never both run, and a failure releases the lock", async () => {
+    const id = await aiShot("l1.png");
+    const [a, b] = await Promise.all([
+      animate(id, { action: "generate-motion", code: "S01-01" }),
+      animate(id, { action: "generate-motion", code: "S01-01" }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 400]);
+    expect((a.status === 400 ? a : b).json.error).toContain("AI motion is already running for S01-01");
+
+    // the still's file disappears: the job fails, and the next one is not refused as "already running"
+    const still = mediaRow((await entry(id)).stillId);
+    fs.rmSync(path.join(projectDir(id), still.path));
+    for (let i = 0; i < 2; i++) {
+      const r = await animate(id, { action: "generate-motion", code: "S01-01" });
+      expect(r.json.error).toContain("The still of this shot is missing");
+    }
+  }, 120_000);
+
+  it("review F103: a clip made while the shot's move changed is not kept", async () => {
+    const id = await aiShot("c1.png");
+    const comfy = await fakeWan({ runningPolls: 2 });
+    try {
+      const pending = animate(id, { action: "generate-motion", code: "S01-01" });
+      await sleep(500);
+      expect((await animate(id, { action: "save", edits: [{ code: "S01-01", preset: "push-in" }] })).status).toBe(200);
+      const r = await pending;
+      expect(r.json.error).toContain("changed while the AI motion was generated");
+      expect((await entry(id)).clipId).toBeUndefined();
+      expect(db.select().from(schema.media).all().filter((m) => m.projectId === id && m.role.startsWith("motion")).length).toBe(0);
+    } finally {
+      await comfy.close();
+    }
+  }, 60_000);
+});
+
+describe("007 R6: the push in after the generated motion", () => {
+  it("continues from the last generated frame without a jump, then pushes in; motion longer than the clip is trimmed", async () => {
+    // identical frames: any change in the clip can only come from the push in
+    const still = fs.readFileSync(fixture("r6.png", "testsrc=size=832x480"));
+    const dir = writeFrames(Array.from({ length: 12 }, () => still));
+    const out = path.join(tmp, "r6.mov");
+    await framesToClip(dir, 12, 24, 120, out);
+    expect(Number(probe(out).nb_frames)).toBe(120);
+    const join = aiFramesAt30(12, 24); // 15: the first frame of the push
+    const last = frameAt(out, join - 1);
+    expect(diff(last, frameAt(out, join))).toBeLessThan(1); // no jump at the join
+    expect(diff(last, frameAt(out, 119))).toBeGreaterThan(3); // the picture moved by the end
+
+    const short = path.join(tmp, "r6-short.mov");
+    await framesToClip(dir, 12, 24, 10, short);
+    expect(Number(probe(short).nb_frames)).toBe(10);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
 });

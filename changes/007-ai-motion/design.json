@@ -381,6 +381,10 @@
     {
       "at": "2026-12-24",
       "what": "Implementation T1-T5 done; T0 (spike on the real model) waits for Joel's downloads."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Review F99-F106: fixed (F105 recorded as CA1 for Joel)."
     }
   ],
   "implementation": {
@@ -404,8 +408,78 @@
     "checks": {
       "tsc": "pass",
       "eslint": "pass",
-      "vitest": "129 passed",
+      "vitest": "133 passed",
       "playwright": "5 passed"
     }
+  },
+  "changes_after_approval": [
+    {
+      "id": "CA1",
+      "what": "Two extra Animate route actions and one small module beyond the approved architecture: 'seed' (New seed, R13) and 'ai-status' (what ComfyUI still needs, R7), and src/lib/animate/messages.ts (the two messages the board reacts to). Also ffmpeg() in src/lib/voice/audio.ts takes an optional AbortSignal (Stop while building, F99). No new route, table, dependency or env variable.",
+      "status": "waiting for Joel"
+    }
+  ],
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-24",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F99",
+        "severity": "major",
+        "summary": "Stop while building the clip still linked the new clip",
+        "status": "fixed",
+        "fix_applied": "Abort checks after framesToClip and makePreview, and ffmpeg is killed through its AbortSignal; test aborts in the building phase (and fails without the fix)."
+      },
+      {
+        "id": "F100",
+        "severity": "major",
+        "summary": "One-job lock leaked when the still was missing",
+        "status": "fixed",
+        "fix_applied": "The lock is claimed and released inside one try/finally; stillFile and paths moved inside; test deletes the still and generates twice."
+      },
+      {
+        "id": "F101",
+        "severity": "major",
+        "summary": "Lock was check-then-await-then-set: two jobs could start",
+        "status": "fixed",
+        "fix_applied": "The lock is claimed before any await; makeDepth refuses while AI motion runs; test sends two requests at once."
+      },
+      {
+        "id": "F102",
+        "severity": "major",
+        "summary": "R6 test could not tell a push in from a frozen frame",
+        "status": "fixed",
+        "fix_applied": "framesToClip tested with identical frames: no jump at the join, the picture moved by the end; the trimmed branch is tested too."
+      },
+      {
+        "id": "F103",
+        "severity": "minor",
+        "summary": "Clip linked even if the move or still changed meanwhile",
+        "status": "fixed",
+        "fix_applied": "Linked only when the shot is still on AI motion with the same still; otherwise clip and preview are discarded with a message; tested."
+      },
+      {
+        "id": "F104",
+        "severity": "minor",
+        "summary": "No total size cap on frames; non-PNG written as .png",
+        "status": "fixed",
+        "fix_applied": "Frames must be PNG and 1 GB at most in all."
+      },
+      {
+        "id": "F105",
+        "severity": "minor",
+        "summary": "Actions seed and ai-status not in the architecture",
+        "status": "recorded",
+        "fix_applied": "Recorded as CA1, waiting for Joel."
+      },
+      {
+        "id": "F106",
+        "severity": "nit",
+        "summary": "Partial-store failure left an unlinked clip",
+        "status": "partly fixed",
+        "fix_applied": "A failed preview store removes the clip; replaced takes stay on disk like 006 renders (left as is)."
+      }
+    ]
   }
 }
