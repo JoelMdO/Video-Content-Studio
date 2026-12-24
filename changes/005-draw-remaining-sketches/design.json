@@ -1,0 +1,311 @@
+{
+  "id": "005-draw-remaining-sketches",
+  "title": "Draw remaining sketches",
+  "route": "improvement",
+  "branch": "feat/005-draw-remaining-sketches",
+  "base": "main (a3e7ffe)",
+  "spec": "Joel's request, 2026-12-24: a button that, if the user decides, draws all the remaining sketches, not only one.",
+  "summary": "A 'Draw remaining sketches (N)' button on the Assets board draws, one shot at a time, every shot that has a sketch prompt but no sketch, final file or rendered clip, using the existing 'sketch' action. Shots without a prompt are skipped and listed, so Joel still reviews each prompt first. Progress, Stop (cancels the ComfyUI job in progress) and a summary of failures, like Generate all.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "When Joel presses Draw remaining sketches, the system shall draw the sketch of every shot that has a sketch prompt and no sketch, final file or rendered clip, one shot at a time in board order.",
+      "risk": "low",
+      "tests": "1 unit, 1 browser"
+    },
+    {
+      "id": "R2",
+      "text": "The system shall skip animated-template shots and shots without a sketch prompt in Draw remaining sketches, and shall name the shots skipped for a missing prompt.",
+      "risk": "low",
+      "tests": "1 unit, 1 browser"
+    },
+    {
+      "id": "R3",
+      "text": "While Draw remaining sketches runs, the system shall show which shot it is drawing and how many are done, and lock the brief and sketch prompt boxes.",
+      "risk": "low",
+      "tests": "1 browser"
+    },
+    {
+      "id": "R4",
+      "text": "When Joel presses Stop, the system shall cancel the sketch in progress (and its ComfyUI job) and draw no further shots; a stopped shot is not counted as failed.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R5",
+      "text": "If two sketches in a row fail, then the system shall stop the run and list each failed shot with its error.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R6",
+      "text": "While ComfyUI is not ready, Generate all is running, or the assets are approved, the system shall keep Draw remaining sketches disabled.",
+      "risk": "low",
+      "tests": "1 browser"
+    },
+    {
+      "id": "R7",
+      "text": "When Joel presses Draw remaining sketches with an unsaved sketch prompt edit, the system shall save the edit first and draw from it.",
+      "risk": "low",
+      "tests": "1 browser"
+    }
+  ],
+  "architecture": {
+    "components": [
+      {
+        "id": "assets_board",
+        "name": "Assets board: Draw remaining sketches bar next to Generate all",
+        "path": "src/components/AssetsBoard.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "bulk_bar",
+        "name": "GenerateAllBar takes its texts as props so the same bar serves Draw remaining sketches",
+        "path": "src/components/GenerateAllBar.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "bulk_hook",
+        "name": "useGenerateAll: shotsToDraw and shotsMissingPrompt selectors; the same one-at-a-time runner with Stop",
+        "path": "src/components/useGenerateAll.ts",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "assets_api",
+        "name": "POST /api/projects/[id]/assets {action: 'sketch', code} (unchanged)",
+        "path": "src/app/api/projects/[id]/assets/route.ts",
+        "layer": "api",
+        "status": "unchanged"
+      },
+      {
+        "id": "comfy",
+        "name": "ComfyUI on 127.0.0.1:8188 (unchanged)",
+        "path": "src/lib/assets/comfy.ts",
+        "layer": "external",
+        "status": "unchanged"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "assets_board",
+        "to": "bulk_hook",
+        "label": "start(codes) / stop()"
+      },
+      {
+        "from": "bulk_hook",
+        "to": "assets_api",
+        "label": "one 'sketch' request per shot, with an AbortSignal"
+      },
+      {
+        "from": "assets_api",
+        "to": "comfy",
+        "label": "queue the sketch workflow; cancelled when the request is dropped"
+      }
+    ]
+  },
+  "data_changes": [],
+  "externals": [
+    {
+      "name": "ComfyUI (local)",
+      "use": "Draws the sketches, as today.",
+      "cost": "none"
+    }
+  ],
+  "guardrails": [
+    "Client only: no new route, no data change; every shot goes through the existing 'sketch' action and its checks.",
+    "Never redraws: shots with a sketch, final file or rendered clip are left alone.",
+    "One shot at a time, so ComfyUI and the Mac are never asked for two sketches at once."
+  ],
+  "risks": [
+    {
+      "risk": "A long run (several minutes) on a 16 GB Mac.",
+      "mitigation": "Progress and an immediate Stop; it stops by itself after 2 failures in a row."
+    }
+  ],
+  "env_vars": [],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Selectors shotsToDraw / shotsMissingPrompt, generic bar texts",
+      "delivers": [
+        "R1",
+        "R2",
+        "R4",
+        "R5"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T2",
+      "title": "Assets board: Draw remaining sketches bar, locks, save-before-draw; README",
+      "delivers": [
+        "R3",
+        "R6",
+        "R7"
+      ],
+      "group": 2,
+      "done": true
+    }
+  ],
+  "test_plan": {
+    "budget": "about 6: 4 unit/integration, 1 browser journey step, 1 manual run",
+    "where": "Vitest for the selectors and the runner (stop, two failures in a row); the assets Playwright journey draws the remaining sketches with mocked images. Joel runs it once with ComfyUI."
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "title": "Run Draw remaining sketches once with ComfyUI running",
+      "why": "Checks the real run time and Stop on the Mac.",
+      "blocks": "nothing"
+    }
+  ],
+  "open_questions": [],
+  "approval": {
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-24",
+    "notes": "Brief given in chat; Joel: 'approved, go ahead with 005 and the Animate brief'."
+  },
+  "timeline": [
+    {
+      "at": "2026-12-24",
+      "what": "Brief proposed in chat after Joel asked for a button that draws all remaining sketches."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved ('approved, go ahead with 005 and the Animate brief'). Implementation starts."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "T1-T2 implemented with tests; all checks green. Also fixed a stale README line (Generate all does not need ComfyUI)."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Reviewer: changes requested, F77-F85 (3 major). All fixed; checks green. PR marked ready."
+    }
+  ],
+  "implementation": {
+    "files": [
+      "src/components/useGenerateAll.ts (shotsToDraw, shotsMissingPrompt, log tag)",
+      "src/components/GenerateAllBar.tsx (texts as a prop, onPointerDown)",
+      "src/components/AssetsBoard.tsx (Draw remaining sketches bar, save open edits first, locks, card Stop)",
+      "README.md",
+      "tests/draw-remaining.int.test.ts (new)",
+      "e2e/assets.spec.ts"
+    ],
+    "checks": {
+      "typecheck": "pass",
+      "lint": "pass",
+      "vitest": "87 passed",
+      "playwright": "4 passed; assets journey passed twice more with --repeat-each=2"
+    }
+  },
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-24",
+    "verdict": "changes requested (no blockers, no plan drift)",
+    "findings": [
+      {
+        "id": "F77",
+        "severity": "major",
+        "summary": "Leaving the step during the pre-run save still started a run nobody could stop",
+        "status": "fixed",
+        "fix_applied": "useGenerateAll.start() does nothing once the board has unmounted (unmountedRef, reset on mount)."
+      },
+      {
+        "id": "F78",
+        "severity": "major",
+        "summary": "A press on the disabled bar could clear busy during a single sketch",
+        "status": "fixed",
+        "fix_applied": "bulkPressed returns when the bar is disabled; saveOpenEdits only clears busy when it is still 'save:all'."
+      },
+      {
+        "id": "F79",
+        "severity": "major",
+        "summary": "R3 and R6 had no test",
+        "status": "fixed",
+        "fix_applied": "e2e steps for R3 (progress text with shot code, locked brief and prompt boxes) and R6 (disabled while ComfyUI is not ready via a stubbed status, and while the run makes Generate all busy)."
+      },
+      {
+        "id": "F80",
+        "severity": "minor",
+        "summary": "R4/R5 tests repeated existing runner tests",
+        "status": "fixed",
+        "fix_applied": "Duplicate runner tests removed (covered by useGenerateAll.test.ts); e2e now presses a card's Stop mid-run and checks the run ends at 1 of N."
+      },
+      {
+        "id": "F81",
+        "severity": "minor",
+        "summary": "A shot that got a final during the run was still sketched",
+        "status": "fixed",
+        "fix_applied": "drawOne skips a shot that got a sketch, final or clip after the run started."
+      },
+      {
+        "id": "F82",
+        "severity": "minor",
+        "summary": "Edits typed during the pre-run save were thrown away",
+        "status": "fixed",
+        "fix_applied": "After the pre-run save only the saved, unchanged edits are dropped; edits typed during the save are kept."
+      },
+      {
+        "id": "F83",
+        "severity": "minor",
+        "summary": "The blur-save skip flag could stay on after pointercancel",
+        "status": "fixed",
+        "fix_applied": "pointercancel ends the press like pointerup; both listeners are removed after either fires."
+      },
+      {
+        "id": "F84",
+        "severity": "nit",
+        "summary": "R7 browser check could not show which prompt the sketch used",
+        "status": "fixed",
+        "fix_applied": "Integration test checks each drawn sketch's stored prompt is the saved prompt; e2e checks the edited prompt was saved."
+      },
+      {
+        "id": "F85",
+        "severity": "nit",
+        "summary": "005 browser checks not named after requirements",
+        "status": "fixed",
+        "fix_applied": "005 browser checks are test.step blocks named after R1-R7."
+      }
+    ]
+  },
+  "review_security_checks": [
+    {
+      "area": "Who can do it",
+      "result": "ok"
+    },
+    {
+      "area": "Input",
+      "result": "ok"
+    },
+    {
+      "area": "Secrets",
+      "result": "ok"
+    },
+    {
+      "area": "Data",
+      "result": "ok"
+    },
+    {
+      "area": "Limits",
+      "result": "issue, fixed by F77 and F78"
+    },
+    {
+      "area": "Dependencies",
+      "result": "ok"
+    },
+    {
+      "area": "Plan vs build",
+      "result": "ok"
+    },
+    {
+      "area": "Tests",
+      "result": "issue, fixed by F79 and F80"
+    }
+  ]
+}
