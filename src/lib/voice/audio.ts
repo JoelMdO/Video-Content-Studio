@@ -10,9 +10,10 @@ function tool(name: "ffmpeg" | "ffprobe") {
   return name;
 }
 
-export async function ffmpeg(args: string[]) {
+/** Runs ffmpeg; an aborted `signal` kills it (007: Stop while an AI motion clip is built). */
+export async function ffmpeg(args: string[], signal?: AbortSignal) {
   try {
-    await run(tool("ffmpeg"), ["-hide_banner", "-loglevel", "error", "-y", ...args], { maxBuffer: 4 * 1024 * 1024 });
+    await run(tool("ffmpeg"), ["-hide_banner", "-loglevel", "error", "-y", ...args], { maxBuffer: 4 * 1024 * 1024, signal });
   } catch (e) {
     const err = e as { code?: string; stderr?: string; message: string };
     if (err.code === "ENOENT") throw new Error("ffmpeg was not found. Install it once with Homebrew (brew install ffmpeg).");
@@ -69,3 +70,4 @@ export function silentWav(seconds: number, rate = 24000) {
 // Reason     : Phase 4a: section mixing, recording conversion and the voice reference, with the installed ffmpeg.
 // Impact     : New module; fixed ffmpeg arguments, file paths come only from the studio (never from a request).
 //              006 (2026-12-24): ffmpeg is exported so Animate can turn a depth map into a mask with the same checks.
+//              007 (2026-12-24): ffmpeg takes an optional AbortSignal that kills it; callers without one are unchanged.

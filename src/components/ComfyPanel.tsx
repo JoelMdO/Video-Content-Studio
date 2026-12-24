@@ -96,6 +96,11 @@ export function ComfyPanel({ onReady, locked }: Props) {
         </div>
       )}
       {status.exited && !status.running && !starting && <div className="text-xs text-stone-600">{status.exited}</div>}
+      {status.aiMotion && (
+        <div className="text-amber-800" data-testid="comfy-ai-busy">
+          ComfyUI is busy with the AI motion of {status.aiMotion.code}{status.aiMotion.total ? ` (step ${status.aiMotion.step} of ${status.aiMotion.total})` : ""}: sketches and depth maps can start when it ends.
+        </div>
+      )}
       {modelHint}
       {errorBox}
     </div>
@@ -108,3 +113,4 @@ export function ComfyPanel({ onReady, locked }: Props) {
 // Reason     : Joel asked for a button on the Assets stage that starts ComfyUI, so he never runs a script.
 //              Review F21/F22: what to show comes from comfyView (tested); an error shows even before a status arrives.
 // Impact     : New component; calls GET/POST /api/comfy. Hidden when images are mocked (AI_PROVIDER=mock).
+//              007 (2026-12-25): says when an AI motion job holds ComfyUI.

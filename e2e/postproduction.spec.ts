@@ -78,6 +78,27 @@ test("Phase 4a: voiceover takes, re-take, approval, and the DaVinci package", as
     await expect(page.getByTestId("move-S01-01").getByRole("link", { name: "Open clip" })).toBeVisible();
   });
 
+  await test.step("007 R1-R3, R9, R12: AI motion: draft and edit the prompt, generate (mock) and play the preview", async () => {
+    const card = page.getByTestId("move-S02-01");
+    await page.getByLabel("Move S02-01").selectOption("ai");
+    await expect(page.getByTestId("move-status-S02-01")).toHaveText("Not generated");
+    await expect(card.getByRole("button", { name: "Generate motion" })).toBeDisabled(); // no prompt yet
+    await card.getByRole("button", { name: "Draft motion prompt" }).click();
+    await expect(page.getByLabel("Motion prompt S02-01")).toHaveValue(/mock motion for shot S02-01/);
+    await page.getByLabel("Motion prompt S02-01").fill("the runway lights blink, slow push in");
+    await page.getByLabel("Motion prompt S02-01").blur();
+    await expect(card.getByRole("button", { name: "Draft motion prompt" })).toBeEnabled();
+    // R3: a new draft asks first; dismissing keeps Joel's words
+    page.once("dialog", (d) => d.dismiss());
+    await card.getByRole("button", { name: "Draft motion prompt" }).click();
+    await expect(page.getByLabel("Motion prompt S02-01")).toHaveValue("the runway lights blink, slow push in");
+    await card.getByRole("button", { name: "Generate motion" }).click();
+    await expect(page.getByTestId("move-progress-S02-01")).toBeVisible();
+    await expect(page.getByTestId("move-status-S02-01")).toHaveText("Clip ready", { timeout: 120_000 });
+    await expect(page.getByTestId("move-video-S02-01")).toBeVisible();
+    await expect(page.getByTestId("move-seed-S02-01")).toHaveText(/^Seed \d+$/);
+  });
+
   // approve: the package step opens; it is exported, not approved
   await page.getByRole("button", { name: "Approve & continue" }).click();
   await expect(page.getByRole("heading", { name: "DaVinci package" })).toBeVisible();
@@ -87,6 +108,7 @@ test("Phase 4a: voiceover takes, re-take, approval, and the DaVinci package", as
   for (const f of ["captions.srt", "timeline.fcpxml", "report.txt", "media", "audio"]) expect(fs.existsSync(path.join(folder, f)), f).toBe(true);
   expect(fs.readdirSync(path.join(folder, "audio"))).toHaveLength(n);
   expect(fs.readdirSync(path.join(folder, "media"))).toContain("S01-01.mov"); // 006 R10: the clip replaces the still
+  expect(fs.readdirSync(path.join(folder, "media"))).toContain("S02-01.mov"); // 007: the AI motion clip too
   await expect(page.getByTestId("export-last")).toContainText("Every shot fills its slot.");
 
   // reopening the voiceover is possible from its step

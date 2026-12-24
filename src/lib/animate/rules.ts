@@ -1,7 +1,8 @@
 import type { Animate, AnimateShot, AssetShot } from "../pipeline";
 import { currentVisual } from "../assets/visual";
 import { framesFor } from "../../remotion/templates";
-import { HANDLE_SEC, needsDepth } from "../../remotion/motion";
+import { HANDLE_SEC, isAiMotion, needsDepth } from "../../remotion/motion";
+import { WAN_WORKFLOW } from "../assets/comfy";
 
 /** Frames of a shot's slot on the timeline: its fitted length (from the approved voiceover). */
 export function slotFrames(shot: Pick<AssetShot, "code" | "durationSec">, fitted: Record<string, number>) {
@@ -13,8 +14,12 @@ export function clipFrames(shot: Pick<AssetShot, "code" | "durationSec">, fitted
   return slotFrames(shot, fitted) + framesFor(HANDLE_SEC);
 }
 
-/** What a clip is rendered from: when any of it changes, the clip is stale (R8). */
-export function clipKeyOf(e: Pick<AnimateShot, "stillId" | "preset" | "intensity" | "focus">, frames: number) {
+/** What a clip is made from: when any of it changes, the clip is stale (R8; 007 R11 for AI motion). */
+export function clipKeyOf(e: Pick<AnimateShot, "stillId" | "preset" | "intensity" | "focus" | "motionPrompt" | "seed">, frames: number) {
+  if (isAiMotion(e.preset)) {
+    // the push in after the generated motion is centred and fixed, so intensity and focus do not change an AI clip
+    return JSON.stringify({ still: e.stillId, frames, preset: e.preset, prompt: e.motionPrompt.trim(), seed: e.seed ?? null, wf: WAN_WORKFLOW });
+  }
   const r = (n: number) => Math.round(n * 1000) / 1000;
   return JSON.stringify({ still: e.stillId, frames, preset: e.preset, intensity: e.intensity, fx: r(e.focus.x), fy: r(e.focus.y) });
 }
@@ -44,8 +49,11 @@ export function buildAnimate(shots: AssetShot[], media: Media, previous?: Animat
       preset: old?.preset ?? "none",
       intensity: old?.intensity ?? "subtle",
       focus: old?.focus ?? { x: 0.5, y: 0.5 },
+      motionPrompt: old?.motionPrompt ?? "",
+      promptEdited: old?.promptEdited ?? false,
+      ...(old?.seed !== undefined ? { seed: old.seed } : {}),
       ...(sameStill && old?.depthId ? { depthId: old.depthId, depthFor: old.depthFor } : {}),
-      ...(old?.clipId ? { clipId: old.clipId, clipKey: old.clipKey } : {}),
+      ...(old?.clipId ? { clipId: old.clipId, clipKey: old.clipKey, ...(old.previewId ? { previewId: old.previewId } : {}) } : {}),
     });
   }
   return out;
@@ -85,8 +93,11 @@ export function animateBlockers(animate: Animate, shots: AssetShot[], media: Med
   return problems;
 }
 
-/** Whether a preset can be rendered from what the entry has (depth moves need the still's depth map). */
-export const readyToRender = (e: AnimateShot, s: EntryState) => e.preset !== "none" && !s.stillChanged && (!needsDepth(e.preset) || s.hasDepth);
+/** Whether a camera move can be rendered from what the entry has (depth moves need the still's depth map; AI motion is generated instead). */
+export const readyToRender = (e: AnimateShot, s: EntryState) => e.preset !== "none" && !isAiMotion(e.preset) && !s.stillChanged && (!needsDepth(e.preset) || s.hasDepth);
+
+/** 007: whether AI motion can be generated for the entry (a motion prompt and the entry's current still). */
+export const readyToGenerate = (e: AnimateShot, s: EntryState) => isAiMotion(e.preset) && !s.stillChanged && e.motionPrompt.trim().length > 0;
 
 // CHANGE LOG
 // Changed by : Claude
@@ -94,3 +105,5 @@ export const readyToRender = (e: AnimateShot, s: EntryState) => e.preset !== "no
 // Reason     : 006 Animate R2, R8, R9: entries per still shot, clip staleness and the approval check, as pure functions.
 // Impact     : New module; used by the Animate service, the step approval (projects.ts) and the export.
 //              Review F89: the clip is the slot plus the handle; slotFrames is where the move ends.
+//              007 (2026-12-24): AI motion entries keep their prompt, seed and preview; their clip key covers still, prompt,
+//              seed, length and the Wan workflow (R11); readyToGenerate; camera-move renders skip AI motion.

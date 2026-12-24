@@ -55,6 +55,11 @@ export const SKETCH_PROMPT_RULES = `Also write sketchPrompt: the prompt an image
 Write the brief in the language asked above, but write sketchPrompt in English only (the image model reads English). At most 40 words, comma-separated phrases in this order: the one main subject, what it does, the framing (close-up, medium shot, wide shot), then at most two background elements.
 One main subject only. No colours, no lighting or mood words, no text, letters, signs or logos, no style words (the system adds the sketch style).`;
 
+/** 007 AI motion: the motion prompt a video model (Wan 2.2) reads, written from the shot. Kept in code: the model needs English. */
+export const MOTION_PROMPT_RULES = `You write the motion prompt for an image-to-video model (Wan 2.2). It starts from the shot's approved still image and animates it for about 3 seconds.
+Write in English only, at most 45 words, plain comma-separated phrases: what moves in the picture (one or two small, natural motions), then how the camera moves (slow push in, slow pan, or static), then the mood of the motion (calm, steady).
+Keep motions small and physically plausible. Do not add new people, objects, text or logos. Do not describe colours, style or what the picture already shows in detail.`;
+
 /**
  * 004: translating an approved English video into Spanish. Kept in code (not editable in Settings): the section and
  * item counts it promises are what the Spanish version relies on.
@@ -75,3 +80,4 @@ export const LANGUAGE_NAMES: Record<string, string> = { en: "English", es: "Span
 // Date       : 2026-12-24
 // Reason     : 004 Spanish version: prompts for translating a section and the title into Mexican Spanish (Joel's Q4 answer).
 // Impact     : New constants only; the existing step prompts are unchanged.
+//              007 (2026-12-24): MOTION_PROMPT_RULES for the AI motion prompt (English, small plausible motions).

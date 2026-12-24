@@ -12,6 +12,7 @@ import { storeBuffer } from "./media";
 import { z } from "zod";
 import { parseFields } from "../../remotion/templates";
 import { currentVisual } from "./visual";
+import { requireNoAiJob } from "../animate/job";
 
 /** Asks the model for the brief of one shot (nothing is saved here). */
 async function draftBrief(projectId: string, code: string) {
@@ -48,6 +49,7 @@ export async function writeBrief(projectId: string, code: string) {
 
 /** Draws a rough sketch of one shot from its sketch prompt (not for animated templates). A failure keeps the earlier sketch. */
 export async function makeSketch(projectId: string, code: string, signal?: AbortSignal) {
+  requireNoAiJob("the sketch");
   const shot = findShot(projectId, code);
   if (shot.assetType === "animated-template") throw new Error(`Shot ${code} is an animated template: it has no sketch, render it instead.`);
   const mediaId = await drawSketch(projectId, code, shot.sketchPrompt.trim() || shot.visual, signal);
@@ -130,5 +132,6 @@ export function assetsView(projectId: string) {
 // Impact     : makeSketch and drawSketch take an optional AbortSignal. generateSlot no longer draws (no ComfyUI needed) and saves
 //              brief + sketchPrompt together. EditsSchema accepts sketchPrompt (max 1000).
 //              Review F36: writeSketchPrompt drafts only the prompt, keeping an existing (maybe edited) brief.
+//              007 (2026-12-25): makeSketch is refused at once while an AI motion job holds ComfyUI (it used to wait in its queue).
 //              Joel: a saved prompt edit sets sketchPromptEdited; an AI draft clears it (the board confirms before replacing).
 //              006: currentVisual moved to ./visual (pure, so the step rules in projects.ts can use it); re-exported here.

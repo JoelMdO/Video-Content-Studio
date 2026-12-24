@@ -1,0 +1,538 @@
+{
+  "id": "007-ai-motion",
+  "title": "AI motion: image-to-video for chosen shots (Higgsfield Stage 2)",
+  "route": "feature",
+  "branch": "feat/007-ai-motion",
+  "base": "main (PR #7 merged 2026-12-24)",
+  "spec": "Joel's request, 2026-12-24: 'go with stage 2 of Higgsfield'. Stage 2 from the 006 'later' list: AI image-to-video in ComfyUI for chosen hero shots, as another option on the Animate board. Joel has downloaded Wan 2.1 T2V 1.3B (Q4 GGUF), the umt5-xxl encoder (Q4 GGUF) and the Wan 2.1 VAE to the SSD and asked whether they can be used.",
+  "summary": "On the Animate board a still shot can get a new move, 'AI motion'. Joel writes (or has the shot-brief model draft) a short motion prompt, clicks Generate motion, and ComfyUI runs Wan 2.2 TI2V 5B (Q4 GGUF) image-to-video from the approved still. The studio turns the generated frames into the same kind of clip Animate already makes (1920x1080, 30 fps, ProRes 422 HQ, fitted length plus the 1 s handle), shows an in-browser preview, and the DaVinci package uses it like any other Animate clip. Camera moves from 006 stay as they are; AI motion is opt-in per shot because, unlike a camera move, it changes what is in the picture.",
+  "model_choice": {
+    "recommended": "Wan 2.2 TI2V 5B Turbo, Q4_K_M GGUF (about 3.4 GB, hum-ma/Wan2.2-TI2V-5B-Turbo-GGUF), 4 steps at CFG 1, with wan2.2_vae.safetensors and Joel's umt5-xxl-encoder-Q4_K_M.gguf (CA2).",
+    "why": "It is a real image-to-video model: the still is the start of the clip, so the approved picture is kept. The 5B is the largest Wan that can plausibly run in 16 GB with ComfyUI offloading.",
+    "not_used": "Wan2.1-T2V-1.3B is text-to-video: it cannot start from the still. Its only route to a still is VACE 1.3B, where the still is a reference and is not kept as the first frame. The Wan 2.1 VAE does not work with Wan 2.2 5B (it has its own VAE). Joel's umt5 encoder is reused.",
+    "unverified": "No published 16 GB Mac timing for this setup. Spike T0 measures time and peak memory on Joel's Mac before any product code, and sets the draft size and clip length."
+  },
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "When Joel picks 'AI motion' as the move of a still shot, the system shall show an editable motion prompt for that shot.",
+      "risk": "low",
+      "tests": "1 e2e"
+    },
+    {
+      "id": "R2",
+      "text": "When Joel clicks Draft motion prompt, the system shall write a motion prompt from the shot's brief and script line with the model chosen for 'Shot brief' in Settings.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R3",
+      "text": "If Joel asks for a new draft while the motion prompt holds his own edits, then the system shall ask him to confirm before replacing it.",
+      "risk": "low",
+      "tests": "1 e2e"
+    },
+    {
+      "id": "R4",
+      "text": "When Joel clicks Generate motion, the system shall send the approved still, the motion prompt and the shot's seed to ComfyUI's Wan 2.2 5B image-to-video workflow.",
+      "risk": "medium",
+      "tests": "1 integration (fake ComfyUI checks the workflow)"
+    },
+    {
+      "id": "R5",
+      "text": "When the generated frames arrive, the system shall store a 1920x1080, 30 fps ProRes 422 HQ clip that lasts the shot's fitted length plus the 1 s handle as that shot's clip.",
+      "risk": "medium",
+      "tests": "1 integration (ffprobe)"
+    },
+    {
+      "id": "R6",
+      "text": "If the generated motion is shorter than the clip, then the system shall continue from its last frame with a subtle push in until the clip ends (see Q1).",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R7",
+      "text": "If the GGUF node, the Wan 2.2 5B model, the umt5 encoder or the Wan 2.2 VAE is missing from ComfyUI, then the system shall disable Generate motion and name the missing piece and the folder it goes in.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R8",
+      "text": "While the voice engine is running, the system shall refuse to start AI motion and offer to stop the voice engine.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R9",
+      "text": "While an AI motion job runs, the system shall show the sampling step reached, the total steps and the time elapsed.",
+      "risk": "medium",
+      "tests": "1 integration (fake ComfyUI progress events)"
+    },
+    {
+      "id": "R10",
+      "text": "When Joel clicks Stop during an AI motion job, the system shall cancel the ComfyUI job and keep the shot's previous clip.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R11",
+      "text": "When the still, the motion prompt, the seed or the fitted length of a shot changes, the system shall mark its AI motion clip out of date.",
+      "risk": "low",
+      "tests": "1 unit (rules)"
+    },
+    {
+      "id": "R12",
+      "text": "The system shall play each AI motion clip on its card from a small H.264 preview file.",
+      "risk": "low",
+      "tests": "1 e2e"
+    },
+    {
+      "id": "R13",
+      "text": "When Joel clicks New seed, the system shall pick a new random seed for that shot so the next Generate motion gives a different take.",
+      "risk": "low",
+      "tests": "1 unit"
+    }
+  ],
+  "architecture": {
+    "components": [
+      {
+        "id": "animate_ui",
+        "name": "Animate board: 'AI motion' in the Move list; motion prompt box, Draft motion prompt, New seed, Generate motion with Stop, progress, H.264 preview player",
+        "path": "src/components/AnimateBoard.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "animate_route",
+        "name": "Animate route: actions 'draft-motion' and 'generate-motion' (studio page only, like depth and render)",
+        "path": "src/app/api/projects/[id]/animate/route.ts",
+        "layer": "api",
+        "status": "changed"
+      },
+      {
+        "id": "animate_service",
+        "name": "Animate service: motion prompt draft, generate-motion job (upload still, run workflow, collect frames, build clip and preview), Stop, staleness",
+        "path": "src/lib/animate/index.ts, rules.ts, motion-ai.ts (new)",
+        "layer": "service",
+        "status": "changed"
+      },
+      {
+        "id": "comfy",
+        "name": "ComfyUI client: Wan 2.2 TI2V workflow, model check through /object_info, progress over ComfyUI's websocket",
+        "path": "src/lib/assets/comfy.ts",
+        "layer": "service",
+        "status": "changed"
+      },
+      {
+        "id": "ffmpeg",
+        "name": "ffmpeg: frames (24 fps draft size) to 1920x1080 30 fps ProRes 422 HQ, last-frame push in, H.264 preview",
+        "path": "src/lib/animate/motion-ai.ts",
+        "layer": "service",
+        "status": "new"
+      },
+      {
+        "id": "voice_engine",
+        "name": "Voice engine status and stop (existing)",
+        "path": "src/lib/voice/engine.ts",
+        "layer": "service",
+        "status": "unchanged"
+      },
+      {
+        "id": "comfyui",
+        "name": "ComfyUI on this Mac + ComfyUI-GGUF node + Wan 2.2 5B files (on the SSD through extra_model_paths.yaml)",
+        "path": "external",
+        "layer": "external",
+        "status": "external"
+      },
+      {
+        "id": "db",
+        "name": "step_versions 'animate' (per shot: preset 'ai', motionPrompt, promptEdited, seed) and media role 'motion' (clip) + 'motion-preview' (H.264)",
+        "path": "src/lib/pipeline.ts, src/lib/assets/media.ts",
+        "layer": "data",
+        "status": "changed"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "animate_ui",
+        "to": "animate_route",
+        "label": "draft-motion / generate-motion / stop"
+      },
+      {
+        "from": "animate_route",
+        "to": "animate_service",
+        "label": "only from the studio page on this Mac"
+      },
+      {
+        "from": "animate_service",
+        "to": "voice_engine",
+        "label": "refuse while running (16 GB)"
+      },
+      {
+        "from": "animate_service",
+        "to": "comfy",
+        "label": "still + prompt + seed"
+      },
+      {
+        "from": "comfy",
+        "to": "comfyui",
+        "label": "upload, /prompt, websocket progress, /history, /view frames"
+      },
+      {
+        "from": "animate_service",
+        "to": "ffmpeg",
+        "label": "frames to ProRes clip + H.264 preview"
+      },
+      {
+        "from": "animate_service",
+        "to": "db",
+        "label": "clip and preview media, clipKey"
+      }
+    ]
+  },
+  "data_changes": [
+    {
+      "what": "AnimateShotSchema gains preset 'ai' and optional motionPrompt, promptEdited and seed. Old rows parse unchanged.",
+      "reversible": true
+    },
+    {
+      "what": "New media role 'motion-preview' (H.264 MP4, browser only, never exported).",
+      "reversible": true
+    },
+    {
+      "what": "clipKey for 'ai' shots covers still, prompt, seed, fitted length and the workflow version.",
+      "reversible": true
+    }
+  ],
+  "externals": [
+    {
+      "name": "ComfyUI-GGUF custom node (city96, Apache-2.0)",
+      "use": "Loads the GGUF model and encoder.",
+      "cost": "none"
+    },
+    {
+      "name": "Wan 2.2 TI2V 5B Q4_K_M GGUF (Apache-2.0) and wan2.2_vae",
+      "use": "Image-to-video.",
+      "cost": "none; about 5 GB of disk on the SSD"
+    },
+    {
+      "name": "umt5-xxl-encoder-Q4_K_M.gguf (already downloaded)",
+      "use": "Reads the motion prompt.",
+      "cost": "none"
+    }
+  ],
+  "guardrails": [
+    "Opt-in per shot: every shot keeps its 006 move until Joel picks AI motion.",
+    "AI motion changes the picture (faces, hands and on-screen text can warp), so the card shows the clip and Joel looks at it before Animate can be approved; nothing is generated without a click.",
+    "One ComfyUI job at a time (the existing lock); AI motion is not part of Render all, because one clip can take many minutes.",
+    "Reproducible: the seed is stored, so the same still, prompt and seed give the same take.",
+    "Memory: refused while the voice engine runs; ComfyUI offloading on; draft size set by the spike.",
+    "Tests never call a real model: a fake ComfyUI answers the workflow, progress and frames."
+  ],
+  "risks": [
+    {
+      "risk": "Too slow or out of memory on a 16 GB M3.",
+      "mitigation": "Spike T0 first; smaller draft size and shorter motion; if it still fails, the brief comes back with LTX-Video as the alternative."
+    },
+    {
+      "risk": "Motion warps faces or text.",
+      "mitigation": "Opt-in, prompt guidance for small motions, New seed for another take, camera moves stay available."
+    },
+    {
+      "risk": "Draft size upscaled to 1080p looks soft.",
+      "mitigation": "Lanczos upscale now; an AI upscale node is a later change."
+    },
+    {
+      "risk": "Model files on an exFAT SSD: ComfyUI also lists the macOS '._' files, and the SSD may be unplugged.",
+      "mitigation": "The studio checks exact file names; R7 names the missing file and says to connect the SSD."
+    }
+  ],
+  "env_vars": [],
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Spike on Joel's Mac: run the Wan 2.2 5B workflow once at 1024x576 and 832x480, 49 and 73 frames; record time and peak memory; pick draft size and motion length",
+      "delivers": [],
+      "group": 0,
+      "needs": [
+        "A1",
+        "A2"
+      ]
+    },
+    {
+      "id": "T1",
+      "title": "Schema, rules and staleness for 'ai' shots; seed",
+      "delivers": [
+        "R11",
+        "R13"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T2",
+      "title": "ComfyUI: Wan workflow, model check, websocket progress, frame download",
+      "delivers": [
+        "R4",
+        "R7",
+        "R9"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T3",
+      "title": "ffmpeg: frames to ProRes clip with last-frame push in, H.264 preview",
+      "delivers": [
+        "R5",
+        "R6",
+        "R12"
+      ],
+      "group": 2,
+      "done": true
+    },
+    {
+      "id": "T4",
+      "title": "Service and route: draft-motion, generate-motion, Stop, voice-engine check",
+      "delivers": [
+        "R2",
+        "R8",
+        "R10"
+      ],
+      "group": 2,
+      "done": true
+    },
+    {
+      "id": "T5",
+      "title": "Board UI, README (model install), e2e journey",
+      "delivers": [
+        "R1",
+        "R3",
+        "R12"
+      ],
+      "group": 3,
+      "done": true
+    }
+  ],
+  "test_plan": {
+    "budget": "about 13: 2 unit, 8 integration, 1 browser journey, 2 manual looks",
+    "where": "Integration tests against a temp database with a fake ComfyUI (workflow check, progress events, frames as PNGs, Stop) and the real ffmpeg (ffprobe on the clip). The browser journey picks AI motion, drafts and edits a prompt, generates with the mock provider and plays the preview. Manual: the spike T0 and one real clip on Joel's Mac."
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "title": "Download Wan2.2-TI2V-5B-Q4_K_M.gguf and wan2.2_vae.safetensors to the SSD",
+      "why": "The model the workflow runs; the Wan 2.1 files cannot start from a still.",
+      "blocks": "T0 and real AI motion"
+    },
+    {
+      "id": "A2",
+      "title": "Let ComfyUI see the SSD models (extra_model_paths.yaml) and install ComfyUI-GGUF in the Mac's ComfyUI folder",
+      "why": "ComfyUI only reads models/ in its own folder today, and GGUF files need that node.",
+      "blocks": "T0 and real AI motion"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q1",
+      "question": "Wan makes about 2 to 3 s of motion per take. When the shot is longer, what should fill the rest?",
+      "options": [
+        "Continue from the last frame with a subtle push in (recommended)",
+        "Slow the motion down to fill the shot",
+        "Freeze on the last frame"
+      ],
+      "recommendation": "Continue with a subtle push in: no frozen picture and no slow-motion look.",
+      "answer": "Continue from the last frame with a subtle push in."
+    },
+    {
+      "id": "Q2",
+      "question": "Model: Wan 2.2 TI2V 5B (needs about 5 GB more download, keeps your still as the start) or Wan 2.1 VACE 1.3B (smaller, reuses your Wan 2.1 VAE, but treats the still only as a reference)?",
+      "recommendation": "Wan 2.2 TI2V 5B.",
+      "answer": "Wan 2.2 TI2V 5B."
+    },
+    {
+      "id": "Q3",
+      "question": "Should I do A2 for you (write extra_model_paths.yaml in ComfyUI pointing at the SSD, move your Wan files out of models/checkpoints/ into the right folders, clone ComfyUI-GGUF and install its requirements), or will you?",
+      "recommendation": "I do it; you only download the two files (A1).",
+      "answer": "The lead does A2; Joel downloads the two files (A1)."
+    }
+  ],
+  "later": [
+    "AI upscale of AI motion clips (ESRGAN in ComfyUI).",
+    "Generate all AI motion, overnight, with Stop.",
+    "Character consistency (IP-Adapter or a LoRA of Joel).",
+    "Talking avatar with lip-sync from the cloned voiceover.",
+    "Optional paid cloud image-to-video (fal or Replicate) for hero shots."
+  ],
+  "approval": {
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-24",
+    "notes": "'approved with your recommendations': Q1 continue with a subtle push in, Q2 Wan 2.2 TI2V 5B, Q3 the lead sets up ComfyUI (model paths, file moves, GGUF node)."
+  },
+  "timeline": [
+    {
+      "at": "2026-12-24",
+      "what": "Joel asked for Stage 2 and whether his Wan 2.1 downloads can be used. Lead checked the SSD: Wan2.1-T2V-1.3B (text-to-video), umt5 encoder and Wan 2.1 VAE, stored under AI-Models/ComfyUI/models/checkpoints/, and ComfyUI has no extra_model_paths.yaml, so it does not see them. Brief written."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved with the recommendations and is downloading the Wan 2.2 files."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Implementation T1-T5 done; T0 (spike on the real model) waits for Joel's downloads."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Review F99-F106: fixed (F105 recorded as CA1 for Joel)."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved CA1 and asked the lead to download the Wan 2.2 files."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Spike T0 run and cancelled at step 6/20 (about 3 min per step); Joel's sketch was waiting behind it."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Joel chose option B. Turbo model downloaded to the SSD; workflow switched; ComfyUI busy note added. Timing test waits until Joel's sketches are done."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Spike rounds 2 and 3 (Turbo): faster sampling but 11-22 min per clip and invented objects on the gears sketch."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Joel paused AI motion ('yes pause AI motion'): PR #8 stays an unmerged draft. Camera moves (006) cover still shots for now. To resume: real finals instead of sketches, a newer/faster model, a bigger Mac, or a paid cloud provider (new brief)."
+    }
+  ],
+  "implementation": {
+    "files": [
+      "src/lib/assets/comfy.ts (runJob: all frames + websocket progress; Wan 2.2 workflow, wanMissing, makeWanFrames)",
+      "src/lib/animate/motion-ai.ts (new: frames to ProRes clip with push in, H.264 preview, mock frames)",
+      "src/lib/animate/index.ts (draftMotionPrompt, newSeed, generateMotion, aiMotionStatus, aiJob), rules.ts (AI clip key, readyToGenerate), messages.ts (new)",
+      "src/app/api/projects/[id]/animate/route.ts (draft-motion, seed, generate-motion, ai-status)",
+      "src/lib/ai/generate.ts, prompts.ts, mock.ts (motion prompt draft)",
+      "src/lib/pipeline.ts (motionPrompt, promptEdited, seed, previewId), src/lib/assets/media.ts (role motion-preview), src/remotion/motion.ts (preset 'ai')",
+      "src/components/AnimateBoard.tsx (AI motion controls)",
+      "README.md",
+      "tests/ai-motion.int.test.ts (new), src/remotion/motion.test.ts, e2e/postproduction.spec.ts"
+    ],
+    "notes": [
+      "Workflow follows ComfyUI's Wan 2.2 TI2V 5B template (uni_pc/simple, 20 steps, cfg 5, shift 8) with the GGUF loaders; node names are checked by T0 on Joel's Mac.",
+      "Draft size 832x480, 73 frames at 24 fps until T0 sets them; WAN_WORKFLOW in the clip key marks old clips stale if they change.",
+      "The job waits up to 2 s for ComfyUI's websocket before queueing, so its progress is heard (found by the R9 test).",
+      "Setup on Joel's Mac (Q3): extra_model_paths.yaml points ComfyUI at /Volumes/PSSD/AI-Models/ComfyUI/models; the Wan files moved out of models/checkpoints/; ComfyUI-GGUF cloned and its requirements installed with ComfyUI's Python. README's depth-node pip command corrected (.venv has no pip script)."
+    ],
+    "checks": {
+      "tsc": "pass",
+      "eslint": "pass",
+      "vitest": "134 passed (with a 60 s per-test limit while ComfyUI was drawing Joel's sketches; the default 5 s limit timed out under that load)"
+    }
+  },
+  "changes_after_approval": [
+    {
+      "id": "CA1",
+      "what": "Two extra Animate route actions and one small module beyond the approved architecture: 'seed' (New seed, R13) and 'ai-status' (what ComfyUI still needs, R7), and src/lib/animate/messages.ts (the two messages the board reacts to). Also ffmpeg() in src/lib/voice/audio.ts takes an optional AbortSignal (Stop while building, F99). No new route, table, dependency or env variable.",
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-24"
+    },
+    {
+      "id": "CA2",
+      "what": "After spike T0 (about 3 min per step), Wan 2.2 TI2V 5B Turbo Q4_K_M (hum-ma, Apache-2.0) replaces the regular 5B: 4 steps at CFG 1, 640x352, 49 frames (about 2 s of motion). Also: sketches and depth maps are refused at once while AI motion runs, and the ComfyUI panel names the job (new module src/lib/animate/job.ts; /api/comfy GET gains aiMotion).",
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-25",
+      "notes": "'yes go with option B'"
+    }
+  ],
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-24",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F99",
+        "severity": "major",
+        "summary": "Stop while building the clip still linked the new clip",
+        "status": "fixed",
+        "fix_applied": "Abort checks after framesToClip and makePreview, and ffmpeg is killed through its AbortSignal; test aborts in the building phase (and fails without the fix)."
+      },
+      {
+        "id": "F100",
+        "severity": "major",
+        "summary": "One-job lock leaked when the still was missing",
+        "status": "fixed",
+        "fix_applied": "The lock is claimed and released inside one try/finally; stillFile and paths moved inside; test deletes the still and generates twice."
+      },
+      {
+        "id": "F101",
+        "severity": "major",
+        "summary": "Lock was check-then-await-then-set: two jobs could start",
+        "status": "fixed",
+        "fix_applied": "The lock is claimed before any await; makeDepth refuses while AI motion runs; test sends two requests at once."
+      },
+      {
+        "id": "F102",
+        "severity": "major",
+        "summary": "R6 test could not tell a push in from a frozen frame",
+        "status": "fixed",
+        "fix_applied": "framesToClip tested with identical frames: no jump at the join, the picture moved by the end; the trimmed branch is tested too."
+      },
+      {
+        "id": "F103",
+        "severity": "minor",
+        "summary": "Clip linked even if the move or still changed meanwhile",
+        "status": "fixed",
+        "fix_applied": "Linked only when the shot is still on AI motion with the same still; otherwise clip and preview are discarded with a message; tested."
+      },
+      {
+        "id": "F104",
+        "severity": "minor",
+        "summary": "No total size cap on frames; non-PNG written as .png",
+        "status": "fixed",
+        "fix_applied": "Frames must be PNG and 1 GB at most in all."
+      },
+      {
+        "id": "F105",
+        "severity": "minor",
+        "summary": "Actions seed and ai-status not in the architecture",
+        "status": "recorded",
+        "fix_applied": "Recorded as CA1, waiting for Joel."
+      },
+      {
+        "id": "F106",
+        "severity": "nit",
+        "summary": "Partial-store failure left an unlinked clip",
+        "status": "partly fixed",
+        "fix_applied": "A failed preview store removes the clip; replaced takes stay on disk like 006 renders (left as is)."
+      }
+    ]
+  },
+  "spike_T0": {
+    "at": "2026-12-25",
+    "setup": "Real ComfyUI on Joel's M3 16 GB, voice engine off; Wan 2.2 TI2V 5B Q4_K_M + umt5 Q4 + wan2.2_vae from the SSD; 832x480, 73 frames, 20 steps; a 1024x576 project sketch of gears.",
+    "result": "All nodes and files found (wanMissing empty), the workflow was accepted and sampled. About 175-210 s per step (6 of 20 steps in 19 min), so about 65 min for the sampling alone plus the VAE decode. Free memory 17-27% during sampling. Cancelled by the lead at step 6 because Joel's sketch was queued behind it.",
+    "conclusion": "On Joel's 16 GB M3, Wan 2.2 5B (regular or Turbo) is too slow (11-22 min per 2 s clip) and, on pencil sketches, invents objects (a colour blob, a hand). Not usable as is; decision for Joel.",
+    "rounds": [
+      {
+        "round": 1,
+        "setup": "regular 5B Q4, 832x480, 73 frames, 20 steps, CFG 5",
+        "result": "about 3 min per step; cancelled at step 6/20 (Joel's sketch waiting)."
+      },
+      {
+        "round": 2,
+        "setup": "Turbo 5B Q4, 640x352, 49 frames, 4 steps, CFG 1",
+        "result": "sampling 77 s, VAE decode about 9 min, total 652 s; ComfyUI peak 4.8 GB. Pencil style and gears kept, gears move, but an invented pink/orange blob grows over the gears from mid-clip."
+      },
+      {
+        "round": 3,
+        "setup": "Turbo, 832x480, 49 frames, 4 steps, CFG 1, latent x0.8, tiled VAE decode (256/32, temporal 16/4)",
+        "result": "total 1320 s (slower); an invented hand holding a wrench/pen enters the frame and stays. On a pencil sketch Wan tends to add a hand drawing it; at CFG 1 the negative prompt is ignored."
+      }
+    ]
+  },
+  "status": "paused"
+}
