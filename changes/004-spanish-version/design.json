@@ -1,0 +1,95 @@
+{
+  "id": "004-spanish-version",
+  "title": "Spanish version of a video",
+  "route": "feature",
+  "branch": "feat/004-spanish-version",
+  "base": "feat/003-postproduction (Phase 4a, PR #4); rebased on main once PR #4 is merged",
+  "spec": "Joel's request, 2026-12-24: add a step so the Spanish version of a video is made as part of the process. Chosen option: one click makes a Spanish version of an English video, reusing its visual assets.",
+  "summary": "Once an English project's script and visual assets are approved, a 'Make Spanish version' button creates a linked Spanish project. The studio translates the approved script with the AI (same sections, same order) and opens it as a draft for Joel to edit and approve. On approval, the storyboard and the approved visual assets are carried over from the English project, with each shot's on-screen text translated, so no image is generated again. The Spanish project then goes through the normal Voiceover and DaVinci package steps, spoken with Joel's Spanish voice reference and with Spanish captions. Settings > Voice keeps one reference per language (English and Spanish).",
+  "requirements": [
+    { "id": "R1", "text": "While an English project's script or visual assets are not approved, the system shall not offer 'Make Spanish version' and shall refuse the request.", "risk": "low", "tests": "1 integration" },
+    { "id": "R2", "text": "When Joel clicks 'Make Spanish version', the system shall create a Spanish project linked to the English one, titled '<title> (ES)', with a draft script translated from the approved English script that has the same sections, in the same order and of the same kind.", "risk": "medium", "tests": "1 integration (mock AI)" },
+    { "id": "R3", "text": "If the English project already has a Spanish version, the system shall open it instead of creating a second one.", "risk": "low", "tests": "1 integration" },
+    { "id": "R4", "text": "If the AI translation does not return the same number of sections as the English script, the system shall reject it, create no project, and say why.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R5", "text": "While the Spanish script has a different number of sections than the English script, the system shall refuse to approve it.", "risk": "medium", "tests": "1 integration" },
+    { "id": "R6", "text": "When the Spanish script is approved for the first time, the system shall copy the English storyboard and the approved visual assets into the Spanish project as approved steps, with each shot's on-screen text translated and each final image or video reused without being generated again.", "risk": "high", "tests": "1 integration" },
+    { "id": "R7", "text": "When a Spanish project's voiceover is generated, the system shall use the Spanish voice reference, or, if there is none, the English reference with a visible note that the accent may be English.", "risk": "medium", "tests": "1 integration (fake engine)" },
+    { "id": "R8", "text": "When Joel saves a voice reference in Settings, the system shall keep it for the language he picked (English or Spanish), without replacing the other.", "risk": "low", "tests": "1 integration" },
+    { "id": "R9", "text": "When the Spanish project is exported, the system shall write a complete DaVinci package (media, Spanish voiceover, Spanish captions, timeline) in the Spanish project's own folder.", "risk": "low", "tests": "1 integration" },
+    { "id": "R10", "text": "While Joel views either project, the system shall show a link to the other one (English original or Spanish version).", "risk": "low", "tests": "1 browser journey" }
+  ],
+  "architecture": {
+    "components": [
+      { "id": "export_ui", "name": "English project: 'Make Spanish version' button (DaVinci package page) and link to the Spanish project", "path": "src/components/ExportPanel.tsx", "layer": "ui", "status": "changed" },
+      { "id": "workspace", "name": "Workspace header: 'Spanish version of <title>' / 'Spanish version' link", "path": "src/components/Workspace.tsx", "layer": "ui", "status": "changed" },
+      { "id": "voice_settings_ui", "name": "Settings > Voice: two references, English and Spanish", "path": "src/components/VoiceSettings.tsx", "layer": "ui", "status": "changed" },
+      { "id": "translate_api", "name": "POST /api/projects/[id]/translate {language: 'es'}", "path": "src/app/api/projects/[id]/translate/route.ts", "layer": "api", "status": "new" },
+      { "id": "voice_ref_api", "name": "GET/POST /api/voice/reference?lang=en|es", "path": "src/app/api/voice/reference/route.ts", "layer": "api", "status": "changed" },
+      { "id": "translate_lib", "name": "Translation service: create the linked project, translate the script, carry over storyboard and assets on approval", "path": "src/lib/translate.ts", "layer": "lib", "status": "new" },
+      { "id": "ai", "name": "AI: translateScript and translateOnScreenText (structured output, mock in tests)", "path": "src/lib/ai/generate.ts, src/lib/ai/prompts.ts, src/lib/ai/mock.ts", "layer": "lib", "status": "changed" },
+      { "id": "projects", "name": "Projects: source link, script approval hook for Spanish versions (R5, R6)", "path": "src/lib/projects.ts", "layer": "lib", "status": "changed" },
+      { "id": "voice_lib", "name": "Voice settings and TTS: reference per language, fallback note (R7, R8)", "path": "src/lib/voice/settings.ts, src/lib/voice/tts.ts", "layer": "lib", "status": "changed" },
+      { "id": "db", "name": "SQLite: projects.source_project_id (nullable)", "path": "src/lib/db/schema.ts", "layer": "data", "status": "changed" },
+      { "id": "files", "name": "Project folders on the SSD: Spanish project media hardlinked from the English project (copied if hardlinks fail)", "path": "DATA_DIR/projects/<id>/", "layer": "data", "status": "changed" },
+      { "id": "llm", "name": "The text model already chosen in Settings (Ollama, local)", "path": "external", "layer": "external", "status": "existing" }
+    ],
+    "arrows": [
+      { "from": "export_ui", "to": "translate_api", "label": "Make Spanish version" },
+      { "from": "translate_api", "to": "translate_lib", "label": "create or open the linked project" },
+      { "from": "translate_lib", "to": "ai", "label": "translate script sections (same count)" },
+      { "from": "ai", "to": "llm", "label": "structured output" },
+      { "from": "translate_lib", "to": "db", "label": "new project (es, source link), steps article..hooks copied, script draft" },
+      { "from": "projects", "to": "translate_lib", "label": "on first approval of the Spanish script: carry over" },
+      { "from": "translate_lib", "to": "files", "label": "hardlink final media, new media rows" },
+      { "from": "voice_lib", "to": "files", "label": "voice/reference-en.wav, voice/reference-es.wav" }
+    ]
+  },
+  "data_changes": [
+    { "what": "projects gains a nullable column source_project_id (the English project a version was made from). Existing projects get null.", "reversible": true },
+    { "what": "The voice reference moves from voice/reference.wav to voice/reference-<lang>.wav; an existing reference.wav is read as the English one. Voice settings keep name and length per language.", "reversible": true },
+    { "what": "A Spanish project's article, narrative, beats and hooks are copies of the English approved versions (source 'import'), so the stepper reads as complete; they are kept in English.", "reversible": true }
+  ],
+  "externals": [
+    { "name": "Text model from Settings (local Ollama)", "use": "Translating the script and the on-screen text. No new service and no cost.", "cost": "none" }
+  ],
+  "guardrails": [
+    "Gates: Make Spanish version needs the English script and assets approved; the Spanish script cannot be approved with a different section count; the carry-over runs once, on the first approval.",
+    "No new image generation: the Spanish project reuses the English final media. To change a shot (for example an image with English words in it), Joel reopens the Spanish assets step and replaces only that shot.",
+    "The English project is never changed by anything done in the Spanish one.",
+    "Upload rules for the second reference are the same as now (local studio only, 5 to 60 s, 500 MB cap while streaming).",
+    "Translation prompts carry only the script text; logs record section counts, never the text."
+  ],
+  "risks": [
+    { "risk": "Spanish narration runs about 15 to 25% longer, so sections get longer.", "mitigation": "Already handled: approving the voiceover refits each section's shots to its real audio length." },
+    { "risk": "A copied storyboard would be marked stale because it is older than the newly approved Spanish script.", "mitigation": "The carry-over happens at approval time, so the copies are newer than the approval; a test checks no step shows stale." },
+    { "risk": "A final image may contain English words.", "mitigation": "Reopen the Spanish assets step and replace that one shot; the English project keeps its own." },
+    { "risk": "A local model may translate loosely or drop a section.", "mitigation": "R4 rejects a wrong section count; the script is a draft Joel edits before approving." }
+  ],
+  "env_vars": [],
+  "tasks": [
+    { "id": "T1", "title": "Data: projects.source_project_id; voice reference per language with the old file read as English", "delivers": ["R8"], "group": 1, "done": false },
+    { "id": "T2", "title": "AI: translateScript and translateOnScreenText (prompts, schema, mock)", "delivers": ["R2", "R4"], "group": 1, "done": false },
+    { "id": "T3", "title": "Translation service and route: create or open the Spanish project, gates", "delivers": ["R1", "R2", "R3", "R4"], "group": 2, "done": false },
+    { "id": "T4", "title": "Spanish script approval: section-count check and one-time carry-over of storyboard and assets", "delivers": ["R5", "R6"], "group": 2, "done": false },
+    { "id": "T5", "title": "TTS picks the project's language reference, with the English fallback note", "delivers": ["R7", "R9"], "group": 2, "done": false },
+    { "id": "T6", "title": "UI: button and links, Settings with two references; README", "delivers": ["R10"], "group": 3, "done": false }
+  ],
+  "test_plan": {
+    "budget": "about 12: 10 integration, 1 browser journey, 1 manual listen",
+    "where": "Integration tests against a temp SQLite database and project folder with the mock AI and the mock or fake voice engine. One Playwright journey: approved English project, Make Spanish version, approve the Spanish script, check the assets show as approved and the links between both projects. Joel listens to one Spanish take."
+  },
+  "actions": [
+    { "id": "A1", "title": "Upload a Spanish voice reference (15 to 30 s, mono WAV) in Settings > Voice, Spanish slot", "why": "Spanish takes sound most natural cloned from Spanish speech.", "blocks": "natural Spanish voiceover only (it falls back to the English reference)" },
+    { "id": "A2", "title": "Listen to the first Spanish take", "why": "Checks the accent and pace before generating a whole video.", "blocks": "nothing" }
+  ],
+  "open_questions": [
+    { "id": "Q1", "question": "Where should the button be: on the DaVinci package page of the English project (my default, once script and assets are approved), or also on the Script page?", "default": "DaVinci package page" },
+    { "id": "Q2", "question": "With no Spanish reference: fall back to the English one with a note (my default), or refuse until a Spanish reference is uploaded?", "default": "fall back with a note" },
+    { "id": "Q3", "question": "Title of the Spanish project: '<title> (ES)' (my default), or translate the title too?", "default": "'<title> (ES)'" },
+    { "id": "Q4", "question": "Spanish variety for the translation prompt: neutral Latin American (my default), Spain, or a specific country?", "default": "neutral Latin American" }
+  ],
+  "approval": { "status": "pending", "by": null, "at": null, "notes": null },
+  "timeline": [
+    { "at": "2026-12-24", "what": "Brief written by the lead after Joel chose 'Spanish version of a video'." }
+  ]
+}
