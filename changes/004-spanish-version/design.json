@@ -400,6 +400,10 @@
     {
       "at": "2026-12-24",
       "what": "R11 Retranslate built with tests; sent to the reviewer for a re-check of the fixes and R11."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Re-review: F61-F71 confirmed fixed; F72-F75 fixed with tests; F76 (R1 wording) waits for Joel as CA4."
     }
   ],
   "implementation": {
@@ -422,7 +426,7 @@
       "Workspace keeps its last project id while Cache Components keep the page hidden: fixes the /api/projects/undefined/media requests Joel's log showed on the Settings page."
     ],
     "checks": {
-      "vitest": "12 files, 100 tests passed",
+      "vitest": "12 files, 103 tests passed",
       "lint": "clean",
       "tsc": "clean",
       "playwright": "5 passed (clean copy)"
@@ -508,8 +512,61 @@
         "summary": "The translate route accepted a cross-site simple POST",
         "status": "fixed",
         "fix_applied": "The translate route answers 415 unless the body is application/json. Test added."
+      },
+      {
+        "id": "F72",
+        "severity": "minor",
+        "summary": "Retranslate after the carry-over did not reach the storyboard's shot texts",
+        "status": "fixed",
+        "fix_applied": "translation.json lists retranslated shot codes as pending; the next approval of the script applies them to the storyboard (and asset slots) and clears them. Test added."
+      },
+      {
+        "id": "F73",
+        "severity": "minor",
+        "summary": "Typing during a retranslation lost the edits; Save and Approve stayed clickable",
+        "status": "fixed",
+        "fix_applied": "While retranslating, the editor is a disabled fieldset and busy blocks Save / Approve."
+      },
+      {
+        "id": "F74",
+        "severity": "minor",
+        "summary": "Retranslate could overwrite the wrong section when sections no longer match",
+        "status": "fixed",
+        "fix_applied": "Refused unless the section count and the section's kind match the English script. Test added."
+      },
+      {
+        "id": "F75",
+        "severity": "minor",
+        "summary": "No test showed a failure inside the approval transaction rolls back",
+        "status": "fixed",
+        "fix_applied": "Test: the Spanish media folder is blocked so the first copy fails after the approval row is written; script stays draft, no storyboard, assets or media rows; approval works once fixed."
+      },
+      {
+        "id": "F76",
+        "severity": "major",
+        "summary": "R1 had two 'shall's and said the button is not offered, while it is shown disabled",
+        "status": "waiting for Joel's approval (CA4)"
       }
-    ]
+    ],
+    "rereview": {
+      "by": "reviewer",
+      "at": "2026-12-24",
+      "diff": "f98e1fb..a5cd1be",
+      "verdict": "changes requested (one spec rewrite for Joel, minor fixes; no blockers)",
+      "confirmed_fixed": [
+        "F61",
+        "F62",
+        "F63",
+        "F64",
+        "F65",
+        "F66",
+        "F67",
+        "F68",
+        "F69",
+        "F70",
+        "F71"
+      ]
+    }
   },
   "review_security_checks": [
     {
@@ -562,6 +619,13 @@
       "approved_by": "Joel",
       "at": "2026-12-24",
       "status": "approved"
+    },
+    {
+      "id": "CA4",
+      "finding": "F76",
+      "what": "Rewrite R1 to: 'While an English project's script or visual assets are not approved, the system shall refuse to make its Spanish version and show why on the DaVinci package page.'",
+      "approved_by": null,
+      "status": "waiting for Joel"
     }
   ]
 }

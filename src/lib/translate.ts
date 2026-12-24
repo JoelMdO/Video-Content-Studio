@@ -16,6 +16,7 @@ const TranslationFile = z.object({
   sourceProjectId: z.string(),
   boardVersion: z.number().int().optional(), // the English storyboard version the texts were translated from (F69)
   onScreen: z.record(z.string(), z.string()),
+  pending: z.array(z.string()).default([]), // F72: shot codes retranslated after the carry-over, applied on the next approval
 });
 const translationPath = (projectId: string) => path.join(projectDir(projectId), "translation.json");
 
@@ -153,12 +154,19 @@ export async function retranslateSection(projectId: string, index: number) {
     if (cur.status === "approved") throw new Error("The script was approved meanwhile: reopen it to retranslate a section.");
     const mine = STEP_SCHEMAS.script.parse(JSON.parse(cur.data));
     if (!mine.sections[index]) throw new Error(`The Spanish script has no section ${index + 1}.`);
+    // F74: only when the sections still match the English ones (R5), so the right section is replaced
+    if (mine.sections.length !== theirs.length || mine.sections[index].kind !== src.kind) {
+      throw new Error(`The Spanish script's sections no longer match the English ones (${mine.sections.length} instead of ${theirs.length}, or another kind at section ${index + 1}): fix the sections first.`);
+    }
     const sections = mine.sections.map((s, i) => (i === index ? { kind: s.kind, beatTitle: r.section.beatTitle, narration: r.section.narration, onScreenText: r.section.onScreenText } : s));
     saveStep(projectId, "script", { sections }, "ai", { model: r.model, prompt: "retranslate" });
     try {
       const file = TranslationFile.parse(JSON.parse(fs.readFileSync(translationPath(projectId), "utf8")));
       if (boardRow && file.boardVersion === boardRow.version) {
-        shots.forEach((_s, k) => { file.onScreen[shotCode(index, k)] = r.section.shotTexts[k] ?? ""; });
+        const codes = shots.map((_s, k) => shotCode(index, k));
+        codes.forEach((code, k) => { file.onScreen[code] = r.section.shotTexts[k] ?? ""; });
+        // F72: once the storyboard is carried over, the new texts go onto it at the next approval of the script
+        if (latest(projectId, "storyboard")) file.pending = [...new Set([...file.pending, ...codes])];
         fs.writeFileSync(translationPath(projectId), JSON.stringify(file));
       }
     } catch {
@@ -224,6 +232,25 @@ function carryOverInputs(projectId: string, srcId: string) {
   };
 }
 
+/** F72: shot texts retranslated after the carry-over, waiting for the next approval. */
+function readPending(projectId: string): { codes: string[]; onScreen: Record<string, string> } {
+  try {
+    const file = TranslationFile.parse(JSON.parse(fs.readFileSync(translationPath(projectId), "utf8")));
+    return { codes: file.pending, onScreen: file.onScreen };
+  } catch {
+    return { codes: [], onScreen: {} };
+  }
+}
+
+function writePending(projectId: string, codes: string[]) {
+  try {
+    const file = TranslationFile.parse(JSON.parse(fs.readFileSync(translationPath(projectId), "utf8")));
+    fs.writeFileSync(translationPath(projectId), JSON.stringify({ ...file, pending: codes }));
+  } catch {
+    console.warn("[translate] translation.json of %s unreadable: pending shot texts not cleared", projectId);
+  }
+}
+
 /** The Spanish section titles on a storyboard (and its asset slots), everything else unchanged. */
 function withTitles(board: Storyboard, titles: string[]): Storyboard {
   return { sections: board.sections.map((sec, i) => ({ ...sec, beatTitle: (titles[i] ?? sec.beatTitle).slice(0, 200) })) };
@@ -244,13 +271,24 @@ export function approveSpanishScript(projectId: string): string {
   const existing = latest(projectId, "storyboard");
   const inputs = existing ? null : carryOverInputs(projectId, srcId);
   const made: string[] = [];
+  let clearPending = false;
   try {
     db.transaction(() => {
       setStepStatus(projectId, "script", "approved");
       const script = STEP_SCHEMAS.script.parse(JSON.parse(latest(projectId, "script")!.data));
       const titles = script.sections.map((s) => s.beatTitle);
       if (existing) {
-        const board = withTitles(STEP_SCHEMAS.storyboard.parse(JSON.parse(existing.data)), titles);
+        const pending = readPending(projectId);
+        const stamped = STEP_SCHEMAS.storyboard.parse(JSON.parse(existing.data));
+        const board = withTitles({
+          sections: stamped.sections.map((sec, i) => ({
+            ...sec,
+            shots: sec.shots.map((shot, k) => {
+              const code = shotCode(i, k);
+              return pending.codes.includes(code) && code in pending.onScreen ? { ...shot, onScreenText: pending.onScreen[code].slice(0, 200) } : shot;
+            }),
+          })),
+        }, titles);
         insertStep(projectId, "storyboard", board, existing.status as "draft" | "approved", "import");
         const assetsRow = latest(projectId, "assets");
         if (assetsRow) {
@@ -258,6 +296,7 @@ export function approveSpanishScript(projectId: string): string {
           const next = buildAssets(board, cur);
           if (JSON.stringify(next) !== JSON.stringify(cur)) insertStep(projectId, "assets", next, assetsRow.status as "draft" | "approved", "import");
         }
+        clearPending = pending.codes.length > 0;
         return;
       }
       const { srcBoard, srcAssets, onScreen } = inputs!;
@@ -283,6 +322,7 @@ export function approveSpanishScript(projectId: string): string {
     for (const f of made) fs.rmSync(f, { force: true });
     throw e;
   }
+  if (clearPending) writePending(projectId, []);
   return inputs?.note ? `The on-screen texts were kept in English: ${inputs.note}. Edit them in the storyboard if needed.` : "";
 }
 
@@ -294,6 +334,8 @@ export function approveSpanishScript(projectId: string): string {
 //              Review F62, F63, F66, F67, F69: creation and approval are each one transaction (linked files removed on
 //              failure); a later approval re-stamps the storyboard with the Spanish titles; versions are found by their link
 //              only; translated shot texts are used only with the English storyboard version they came from.
+//              Review F72, F74: Retranslate after the carry-over updates the storyboard's shot texts at the next approval;
+//              it refuses when the Spanish sections no longer match the English ones.
 //              004 R11: retranslateSection replaces one section of the draft Spanish script with a new translation.
 // Impact     : New module. Writes a projects row (language es, source_project_id), step versions and media rows of the
 //              Spanish project only; the English project is only read. Media files are hardlinked, copied if that fails.

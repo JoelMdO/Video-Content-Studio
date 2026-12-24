@@ -32,7 +32,7 @@ export function Workspace() {
   const [linked, setLinked] = useState<Linked>({ source: null, spanish: null });
   const [active, setActive] = useState<StepKey>("article");
   const [edits, setEdits] = useState<{ key: string; data: unknown } | null>(null);
-  const [busy, setBusy] = useState<"" | "generate" | "save" | "approve">("");
+  const [busy, setBusy] = useState<"" | "generate" | "save" | "approve" | "translate">("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [retranslating, setRetranslating] = useState<number | null>(null);
@@ -107,6 +107,7 @@ export function Workspace() {
     setError("");
     setNotice("");
     setRetranslating(index);
+    setBusy("translate"); // F73: Save and Approve wait, and the editor is read-only, until the new translation is in
     try {
       if (dirty) await api(`/api/projects/${id}/steps/script`, { method: "POST", json: { action: "save", data: draft } });
       const d = await api<{ steps: Steps }>(`/api/projects/${id}/translate`, { method: "POST", json: { action: "retranslate", section: index } });
@@ -116,9 +117,10 @@ export function Workspace() {
       setError((e as Error).message);
     } finally {
       setRetranslating(null);
+      setBusy("");
     }
   }
-  const canRetranslate = !!linked.source && active === "script" && current?.status === "draft" && !busy;
+  const canRetranslate = !!linked.source && active === "script" && current?.status === "draft" && (!busy || busy === "translate");
 
   function onChange(d: unknown) {
     setEdits({ key: editKey, data: d });
@@ -252,7 +254,7 @@ export function Workspace() {
               : "Nothing here yet. Click Generate with AI to draft this step."}
           </div>
         ) : (
-          editor
+          <fieldset disabled={retranslating !== null} className="min-w-0">{editor}</fieldset>
         )}
       </section>
     </div>
@@ -271,5 +273,6 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
 // Impact     : No "Save edits" on board steps; the package step has no Approve (it is exported).
 //              004: keeps the last project id while hidden (fixes /api/projects/undefined/media requests from the Settings page).
 //              Review F68: the package page is told why the Spanish version cannot be made yet; a note after approving is shown.
+//              Review F73: while a section is retranslated the editor is read-only and Save / Approve wait.
 //              004 R11: Retranslate on each section of a Spanish version's draft script (unsaved edits saved first).
 //              004 R10: the header links a Spanish version and its English project; the package page gets the language and links.

@@ -166,6 +166,33 @@ describe("retranslating one section (R11)", () => {
     await step(es, "script", { action: "approve" });
     expect((await translate(es, { action: "retranslate", section: 1 })).json.error).toContain("reopen it");
   });
+
+  it("F74: refuses to retranslate when the Spanish sections no longer match the English ones", async () => {
+    const en = await projectWithApprovedAssets();
+    const es = (await translate(en)).json.projectId as string;
+    const script = (await history(es, "script"))[0].data;
+    await step(es, "script", { action: "save", data: { sections: script.sections.slice(1) } });
+    const r = await translate(es, { action: "retranslate", section: 0 });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain("no longer match the English ones");
+  });
+
+  it("F72: after the carry-over, a retranslated section's shot texts reach the storyboard at the next approval", async () => {
+    const { es } = await approvedSpanish();
+    const board = (await history(es, "storyboard"))[0].data;
+    const translated = board.sections[0].shots[0].onScreenText;
+    board.sections[0].shots[0].onScreenText = "Texto viejo";
+    await step(es, "storyboard", { action: "unapprove" });
+    await step(es, "storyboard", { action: "save", data: board });
+    expect((await step(es, "storyboard", { action: "approve" })).status).toBe(200);
+    await step(es, "script", { action: "unapprove" });
+    expect((await translate(es, { action: "retranslate", section: 0 })).status).toBe(200);
+    const r = await step(es, "script", { action: "approve" });
+    expect(r.status, r.json.error).toBe(200);
+    expect(r.json.steps.storyboard.data.sections[0].shots[0].onScreenText).toBe(translated);
+    expect(r.json.steps.assets.data.shots[0].onScreenText).toBe(translated);
+    expect(JSON.parse(fs.readFileSync(path.join(projectDir(es), "translation.json"), "utf8")).pending).toEqual([]);
+  });
 });
 
 describe("approving the Spanish script (R5, R6)", () => {
@@ -232,6 +259,21 @@ describe("approving the Spanish script (R5, R6)", () => {
     expect(steps.script.status).toBe("draft");
     expect(steps.storyboard).toBeUndefined();
     expect(db.select().from(schema.media).where(eq(schema.media.projectId, es)).all()).toHaveLength(0);
+  });
+
+  it("F75: a failure inside the approval rolls everything back", async () => {
+    const en = await projectWithApprovedAssets();
+    const es = (await translate(en)).json.projectId as string;
+    fs.writeFileSync(path.join(projectDir(es), "media"), "not a folder"); // the first file copy fails, after the approval was written
+    const r = await step(es, "script", { action: "approve" });
+    expect(r.status).toBe(400);
+    const steps = await projectSteps(es);
+    expect(steps.script.status).toBe("draft");
+    expect(steps.storyboard).toBeUndefined();
+    expect(steps.assets).toBeUndefined();
+    expect(db.select().from(schema.media).where(eq(schema.media.projectId, es)).all()).toHaveLength(0);
+    fs.rmSync(path.join(projectDir(es), "media"));
+    expect((await step(es, "script", { action: "approve" })).json.steps.assets.status).toBe("approved"); // and it works once fixed
   });
 
   it("F69: when the English storyboard changed after the translation, the English on-screen texts are kept and Joel is told", async () => {
