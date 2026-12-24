@@ -11,6 +11,7 @@ import { makeSketchImage } from "./comfy";
 import { storeBuffer } from "./media";
 import { z } from "zod";
 import { parseFields } from "../../remotion/templates";
+import { currentVisual } from "./visual";
 
 /** Asks the model for the brief of one shot (nothing is saved here). */
 async function draftBrief(projectId: string, code: string) {
@@ -100,16 +101,7 @@ export { requireAssets, startAssets, findShot } from "./store";
 export { scanDrop } from "./drop";
 export { renderTemplate } from "./render";
 
-/**
- * The visual that counts for a shot: whichever of its final file and rendered clip was made last.
- * Later phases read the shot's visual through this, not through finalId or renderId directly.
- */
-export function currentVisual(shot: Pick<AssetShot, "finalId" | "renderId">, created: Record<string, number>) {
-  const f = shot.finalId ? { source: "final" as const, mediaId: shot.finalId, at: created[shot.finalId] ?? 0 } : undefined;
-  const r = shot.renderId ? { source: "render" as const, mediaId: shot.renderId, at: created[shot.renderId] ?? 0 } : undefined;
-  const pick = f && r ? (r.at > f.at ? r : f) : f ?? r;
-  return pick ? { source: pick.source, mediaId: pick.mediaId } : null;
-}
+export { currentVisual } from "./visual";
 
 /** What the board needs after any action: all steps, the checklist, and the drop folder with its unmatched files. */
 export function assetsView(projectId: string) {
@@ -139,3 +131,4 @@ export function assetsView(projectId: string) {
 //              brief + sketchPrompt together. EditsSchema accepts sketchPrompt (max 1000).
 //              Review F36: writeSketchPrompt drafts only the prompt, keeping an existing (maybe edited) brief.
 //              Joel: a saved prompt edit sets sketchPromptEdited; an AI draft clears it (the board confirms before replacing).
+//              006: currentVisual moved to ./visual (pure, so the step rules in projects.ts can use it); re-exported here.

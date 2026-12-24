@@ -13,7 +13,7 @@ import { GET as refGet, POST as refPost } from "@/app/api/voice/reference/route"
 import { GET as engineGet, POST as enginePost } from "@/app/api/voice-engine/route";
 import { POST as voUpload } from "@/app/api/projects/[id]/voiceover/upload/route";
 import { voicePidFile } from "@/lib/voice/engine";
-import { assets, exportAction, history, projectWithApprovedAssets, projectWithAssets, step, voiceover } from "./helpers";
+import { animate, approveAnimate, assets, exportAction, history, projectWithApprovedAssets, projectWithAssets, step, voiceover } from "./helpers";
 
 const STUDIO = { origin: "http://localhost:3000", host: "localhost:3000" };
 const FFMPEG = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((f) => fs.existsSync(f)) ?? "ffmpeg";
@@ -97,6 +97,22 @@ describe("stale inputs (F51)", () => {
     expect((await exportAction(id, "export")).json.error).toContain("reopen the voiceover and approve it again");
     await voiceover(id, { action: "unapprove" });
     expect((await voiceover(id, { action: "approve" })).status).toBe(200);
+    // 006: Animate is optional: without it the package uses the stills; in progress, the report says so
+    expect((await exportAction(id, "export")).status).toBe(200);
+    expect((await animate(id, { action: "start" })).status).toBe(200);
+    const inProgress = await exportAction(id, "export");
+    expect(inProgress.status).toBe(200);
+    expect(inProgress.json.report.join("\n")).toContain("Animate is not approved yet: every shot uses its still");
+    expect((await animate(id, { action: "approve" })).status).toBe(200);
+    expect((await exportAction(id, "export")).status).toBe(200);
+    // 006: the voiceover approved again after Animate: export waits for Animate to be rebuilt
+    await voiceover(id, { action: "unapprove" });
+    expect((await voiceover(id, { action: "approve" })).status).toBe(200);
+    expect((await exportAction(id, "export")).json.error).toContain("reopen Animate");
+    await animate(id, { action: "unapprove" });
+    expect((await animate(id, { action: "approve" })).json.error).toContain("Rebuild from assets");
+    expect((await animate(id, { action: "start" })).status).toBe(200);
+    expect((await animate(id, { action: "approve" })).status).toBe(200);
     expect((await exportAction(id, "export")).status).toBe(200);
   });
 
@@ -309,6 +325,7 @@ describe("approval and export (R9-R13)", () => {
     // approved: changes are refused until it is reopened
     expect((await voiceover(id, { action: "retake", section: 0, sentence: 0 })).json.error).toContain("reopen");
 
+    await approveAnimate(id);
     const ex = await exportAction(id, "export");
     expect(ex.status, ex.json.error).toBe(200);
     const folder = ex.json.folder as string;

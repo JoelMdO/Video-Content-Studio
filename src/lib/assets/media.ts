@@ -67,7 +67,7 @@ export function dropFolder(projectId: string) {
 }
 
 export type MediaKind = "image" | "video" | "audio";
-export type MediaRole = "sketch" | "final" | "render" | "voice-take" | "voice-upload" | "voice-section";
+export type MediaRole = "sketch" | "final" | "render" | "voice-take" | "voice-upload" | "voice-section" | "depth" | "motion";
 
 type NewMedia = {
   projectId: string; kind: MediaKind; role: MediaRole; ref: string;
@@ -181,3 +181,4 @@ export function resolveMediaPath(row: Pick<MediaRow, "projectId" | "path">) {
 // Impact     : MediaKind gains "audio", roles voice-take/voice-upload/voice-section, source "mix"; AUDIO_TYPES and
 //              validateAudioUpload are separate from MEDIA_TYPES, so a shot's final can still only be an image or video.
 //              Review F53: storeStream takes the byte limit (500 MB for audio), counted while streaming.
+//              006 (2026-12-24): roles "depth" (depth mask of a still) and "motion" (camera-move clip).

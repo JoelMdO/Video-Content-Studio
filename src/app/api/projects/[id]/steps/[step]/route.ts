@@ -6,7 +6,7 @@ import type { StepKey } from "@/lib/pipeline";
 import type { PipelineAiStep } from "@/lib/settings";
 import { errorResponse } from "../../../../_util";
 
-const StepParam = z.enum(["article", "narrative", "beats", "hooks", "script", "storyboard", "assets", "voiceover", "export"]);
+const StepParam = z.enum(["article", "narrative", "beats", "hooks", "script", "storyboard", "assets", "voiceover", "animate", "export"]);
 
 /** History of a step, newest first. */
 export async function GET(_req: Request, ctx: RouteContext<"/api/projects/[id]/steps/[step]">) {
@@ -30,8 +30,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
     if (step === "assets" && (body.action === "generate" || body.action === "save")) {
       throw new Error("Visual assets are changed from the assets board, not here.");
     }
-    if ((step === "voiceover" || step === "export") && (body.action === "generate" || body.action === "save")) {
-      throw new Error("The voiceover and the package are changed from their own boards, not here.");
+    if ((step === "voiceover" || step === "animate" || step === "export") && (body.action === "generate" || body.action === "save")) {
+      throw new Error("The voiceover, Animate and the package are changed from their own boards, not here.");
     }
     let note = "";
     if (body.action === "generate") {
@@ -59,3 +59,4 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
 // Impact     : StepParam accepts "voiceover" and "export"; generate and save are refused for them.
 //              004 R5, R6: approving a Spanish version's script goes through approveSpanishScript (one transaction); a note
 //              comes back when the English on-screen texts were kept.
+//              006 (2026-12-24): "animate" is approved and reopened here; its moves change on the Animate board only.

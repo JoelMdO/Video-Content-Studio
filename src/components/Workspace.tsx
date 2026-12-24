@@ -2,11 +2,12 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { ALL_STEPS, LATER_PHASES, PHASE1_STEPS, PHASE2_STEPS, PHASE3_STEPS, PHASE4_STEPS, type Assets, type Exports, type StepKey, type Voiceover } from "@/lib/pipeline";
+import { ALL_STEPS, LATER_PHASES, PHASE1_STEPS, PHASE2_STEPS, PHASE3_STEPS, PHASE4_STEPS, type Animate, type Assets, type Exports, type StepKey, type Voiceover } from "@/lib/pipeline";
 import { StoryboardBoard } from "./StoryboardBoard";
 import { AssetsBoard } from "./AssetsBoard";
 import { VoiceoverBoard } from "./VoiceoverBoard";
 import { ExportPanel } from "./ExportPanel";
+import { AnimateBoard } from "./AnimateBoard";
 import { ArticleEditor, BeatsEditor, HooksEditor, NarrativeEditor, ScriptEditor } from "./editors";
 
 type StepState = {
@@ -18,7 +19,7 @@ type Steps = Partial<Record<StepKey, StepState>>;
 type Linked = { source: { id: string; title: string } | null; spanish: { id: string; title: string } | null };
 
 /** Steps with their own board: no "Save edits", their data changes through the board. */
-const BOARD_STEPS: StepKey[] = ["assets", "voiceover", "export"];
+const BOARD_STEPS: StepKey[] = ["assets", "voiceover", "animate", "export"];
 
 export function Workspace() {
   // Cache Components keep this page mounted (hidden) after leaving it, and the hidden page sees no route params:
@@ -69,7 +70,8 @@ export function Workspace() {
   }, [started]);
 
   const idx = ALL_STEPS.findIndex((s) => s.key === active);
-  const prevKey = idx > 0 ? ALL_STEPS[idx - 1].key : null;
+  // 006: Animate is optional, so the package unlocks from the approved voiceover
+  const prevKey = active === "export" ? "voiceover" : idx > 0 ? ALL_STEPS[idx - 1].key : null;
   const unlocked = !prevKey || steps[prevKey]?.status === "approved";
   const meta = ALL_STEPS[idx];
 
@@ -164,7 +166,7 @@ export function Workspace() {
               {group.steps.map((s) => {
                 const st = steps[s.key];
                 const i = ALL_STEPS.findIndex((x) => x.key === s.key);
-                const prev = i > 0 ? steps[ALL_STEPS[i - 1].key] : undefined;
+                const prev = s.key === "export" ? steps.voiceover : i > 0 ? steps[ALL_STEPS[i - 1].key] : undefined;
                 const open = i === 0 || prev?.status === "approved";
                 return (
                   <li key={s.key}>
@@ -244,6 +246,8 @@ export function Workspace() {
           <AssetsBoard projectId={id} data={current?.data as Assets | undefined} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
         ) : active === "voiceover" ? (
           <VoiceoverBoard projectId={id} data={current?.data as Voiceover | undefined} approved={current?.status === "approved"} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
+        ) : active === "animate" ? (
+          <AnimateBoard projectId={id} data={current?.data as Animate | undefined} approved={current?.status === "approved"} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
         ) : active === "export" ? (
           <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} language={project.language} linked={linked}
             translateBlocker={steps.script?.status !== "approved" ? "Approve the script first: the Spanish version is translated from the approved script." : steps.assets?.status !== "approved" ? "Approve the visual assets first: the Spanish version reuses them." : ""} />
@@ -276,3 +280,5 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
 //              Review F73: while a section is retranslated the editor is read-only and Save / Approve wait.
 //              004 R11: Retranslate on each section of a Spanish version's draft script (unsaved edits saved first).
 //              004 R10: the header links a Spanish version and its English project; the package page gets the language and links.
+//              006 (2026-12-24): the Animate step shows the Animate board (a board step: no Save edits); the package step
+//              unlocks from the approved voiceover, as Animate is optional (review F86).

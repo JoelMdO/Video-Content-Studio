@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { approvedVoiceover } from "./fixtures";
+import { approvedAnimate } from "./fixtures";
 
 test("004: make the Spanish version from the DaVinci package page, approve its script, and move between both projects", async ({ page, request }) => {
-  const en = await approvedVoiceover(request);
+  const en = await approvedAnimate(request);
   await page.goto(`/projects/${en}`);
   await expect(page.getByRole("heading", { name: "DaVinci package" })).toBeVisible();
 
@@ -14,6 +14,7 @@ test("004: make the Spanish version from the DaVinci package page, approve its s
   await expect(page.getByRole("button", { name: "Make Spanish version" })).toBeDisabled();
   await page.getByRole("button", { name: "Script", exact: true }).click();
   await page.getByRole("button", { name: "Approve & continue" }).click();
+  await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible(); // approval moved on: no race with the next click
   await page.getByRole("button", { name: "DaVinci package" }).click();
 
   // R2: the button sits on the package page; it opens the new Spanish project at its draft script

@@ -1,0 +1,515 @@
+{
+  "id": "006-animate",
+  "title": "Animate: camera moves for still shots (Stage 1)",
+  "route": "feature",
+  "branch": "feat/006-animate",
+  "base": "main (PR #6 merged 2026-12-24)",
+  "spec": "Joel's request, 2026-12-24: emulate what Higgsfield AI does (cinematic camera moves from a still) with the current app. Agreed approach: Stage 1, free and local: camera-move presets made from each approved still (Ken Burns pan/zoom, and 2.5D parallax from a depth map). Stage 2 (AI image-to-video with LTX-Video or Wan 2.2) and lip-sync avatars are later changes.",
+  "summary": "A new Animate step lets Joel give each still shot (final image) a camera-move preset (push in, pull out, pan, tilt, parallax drift, orbit, dolly zoom, or none), with intensity and a focus point, preview it, and render a clip that lasts the shot's fitted length plus a 1 s handle. Parallax presets use a depth map made locally (Depth Anything V2 in ComfyUI); Ken Burns presets need no depth. Clips render with the existing Remotion pipeline. On approval, the DaVinci package uses each shot's clip in place of its still. Video finals and template clips are left as they are.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "While the visual assets or the voiceover are not approved, the system shall refuse every Animate action and say which step must be approved first.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R2",
+      "text": "When Joel starts Animate, the system shall create one entry per shot whose visual is a still image, with the preset 'none', and list video finals and template clips as already moving.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R3",
+      "text": "The system shall offer these presets per shot: none, push in, pull out, pan left, pan right, tilt up, tilt down, parallax drift, orbit and dolly zoom, each with an intensity (subtle, medium, strong) and a focus point on the image.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R4",
+      "text": "When Joel picks a parallax, orbit or dolly zoom preset for a shot without a depth map, the system shall make the depth map of its still with ComfyUI (Depth Anything V2) and store it with the shot.",
+      "risk": "medium",
+      "tests": "1 integration (fake ComfyUI)"
+    },
+    {
+      "id": "R5",
+      "text": "If the depth model or ComfyUI is not available, then the system shall say so, keep the shot's preset choice, and still allow the presets that need no depth.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R6",
+      "text": "When Joel presses Preview, the system shall play the move in the browser over the still, at the shot's length, without rendering a file.",
+      "risk": "low",
+      "tests": "1 browser"
+    },
+    {
+      "id": "R7",
+      "text": "When Joel presses Render clip (or Render all, one shot at a time with Stop), the system shall render a 1920x1080 ProRes 422 HQ clip at the project frame rate that lasts the shot's fitted length plus a 1 s handle, and link it to the shot.",
+      "risk": "medium",
+      "tests": "1 integration, 1 unit"
+    },
+    {
+      "id": "R8",
+      "text": "If a shot's still or fitted length changes after its clip was rendered, then the system shall mark the clip stale and ask for a new render before approval.",
+      "risk": "medium",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R9",
+      "text": "If any shot with a preset other than 'none' has no clip or a stale clip, then the system shall refuse to approve Animate and name those shots.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R10",
+      "text": "When the Animate step is approved, the DaVinci package shall use each animated shot's clip in place of its still, trimmed to its slot, and keep the still for shots with the preset 'none'.",
+      "risk": "medium",
+      "tests": "1 integration"
+    }
+  ],
+  "architecture": {
+    "components": [
+      {
+        "id": "animate_ui",
+        "name": "Animate board: one card per still shot with preset, intensity, focus point (click on the image), Preview, Render clip, Render all with Stop",
+        "path": "src/components/AnimateBoard.tsx",
+        "layer": "ui",
+        "status": "new"
+      },
+      {
+        "id": "workspace",
+        "name": "Workspace: new 'Animate' step between Voiceover and DaVinci package",
+        "path": "src/components/Workspace.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "motion",
+        "name": "Motion presets: one function per preset giving camera scale, offset and parallax amount for frame t (shared by Preview and render)",
+        "path": "src/remotion/motion.ts",
+        "layer": "lib",
+        "status": "new"
+      },
+      {
+        "id": "composition",
+        "name": "Remotion composition 'Move': the still (and its depth map for parallax presets) moved by the preset",
+        "path": "src/remotion/Move.tsx",
+        "layer": "lib",
+        "status": "new"
+      },
+      {
+        "id": "animate_api",
+        "name": "POST /api/projects/[id]/animate {action: start | save | depth | render | scan}",
+        "path": "src/app/api/projects/[id]/animate/route.ts",
+        "layer": "api",
+        "status": "new"
+      },
+      {
+        "id": "animate_lib",
+        "name": "Animate service: gates, entries, depth maps, rendering, staleness",
+        "path": "src/lib/animate/index.ts",
+        "layer": "lib",
+        "status": "new"
+      },
+      {
+        "id": "comfy",
+        "name": "ComfyUI: a depth workflow (Depth Anything V2 node) next to the sketch workflow",
+        "path": "src/lib/assets/comfy.ts",
+        "layer": "lib",
+        "status": "changed"
+      },
+      {
+        "id": "export",
+        "name": "DaVinci package: animated shots use their clip",
+        "path": "src/lib/export/package.ts",
+        "layer": "lib",
+        "status": "changed"
+      },
+      {
+        "id": "pipeline",
+        "name": "StepKey gains 'animate'; AnimateSchema",
+        "path": "src/lib/pipeline.ts",
+        "layer": "lib",
+        "status": "changed"
+      },
+      {
+        "id": "comfyui",
+        "name": "ComfyUI on 127.0.0.1:8188 with the Depth Anything V2 custom node",
+        "path": "external",
+        "layer": "external",
+        "status": "changed"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "animate_ui",
+        "to": "animate_api",
+        "label": "start / save preset / depth / render / scan"
+      },
+      {
+        "from": "animate_ui",
+        "to": "motion",
+        "label": "Preview: CSS transform per frame from the same preset maths"
+      },
+      {
+        "from": "animate_api",
+        "to": "animate_lib",
+        "label": "gated actions"
+      },
+      {
+        "from": "animate_lib",
+        "to": "comfy",
+        "label": "make a depth map of a still"
+      },
+      {
+        "from": "comfy",
+        "to": "comfyui",
+        "label": "queue the depth workflow"
+      },
+      {
+        "from": "animate_lib",
+        "to": "composition",
+        "label": "render a ProRes 422 HQ clip (existing Remotion renderer)"
+      },
+      {
+        "from": "composition",
+        "to": "motion",
+        "label": "camera per frame"
+      },
+      {
+        "from": "export",
+        "to": "animate_lib",
+        "label": "approved clips per shot"
+      }
+    ]
+  },
+  "data_changes": [
+    {
+      "what": "A new step 'animate' in step_versions (versioned JSON like the others): per shot code, preset, intensity, focus point, sourceMediaId (the still it was made from), fittedSec, depthId and clipId.",
+      "reversible": true
+    },
+    {
+      "what": "New media roles 'depth' (PNG depth map) and 'motion' (ProRes clip) in the project's media folder.",
+      "reversible": true
+    },
+    {
+      "what": "Projects already past Voiceover get the Animate step as 'not started'; their DaVinci package keeps using stills until Animate is approved.",
+      "reversible": true
+    }
+  ],
+  "externals": [
+    {
+      "name": "ComfyUI (local) + 'ComfyUI-DepthAnythingV2' custom node and the Depth Anything V2 Small model (about 100 MB)",
+      "use": "Depth maps for parallax, orbit and dolly zoom.",
+      "cost": "none"
+    },
+    {
+      "name": "Remotion (already in the project)",
+      "use": "Renders the clips.",
+      "cost": "none"
+    }
+  ],
+  "guardrails": [
+    "Nothing is invented in the picture: Stage 1 only moves the camera over Joel's approved still, so text and faces stay exactly as approved.",
+    "Animate is optional: the preset 'none' (the default) keeps the still, so an unanimated project exports exactly as today.",
+    "One render or depth job at a time; Stop cancels it (as with sketches).",
+    "Preview and render share one preset function, so what Joel previews is what renders.",
+    "Parallax strength is capped so edges never show; the still is scaled up just enough to cover the frame for the move."
+  ],
+  "risks": [
+    {
+      "risk": "Parallax can tear around thin objects (hair, wires).",
+      "mitigation": "Intensity 'subtle' by default; Ken Burns presets need no depth; Joel can pick 'none'."
+    },
+    {
+      "risk": "Rendering ProRes for many shots takes time and space (about 30 to 60 MB per 5 s clip).",
+      "mitigation": "Render all one at a time with Stop; clips stay on the data drive like other media."
+    },
+    {
+      "risk": "Depth custom node install could break ComfyUI's Python environment.",
+      "mitigation": "Install guide in the README; the studio only checks that the node exists and says so if not."
+    }
+  ],
+  "env_vars": [],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Motion presets maths (motion.ts) with unit tests, and the Remotion 'Move' composition",
+      "delivers": [
+        "R3",
+        "R7"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T2",
+      "title": "Step 'animate': schema, gates, start, save, staleness, approval check",
+      "delivers": [
+        "R1",
+        "R2",
+        "R8",
+        "R9"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T3",
+      "title": "Depth workflow on ComfyUI and the depth action",
+      "delivers": [
+        "R4",
+        "R5"
+      ],
+      "group": 2,
+      "done": true
+    },
+    {
+      "id": "T4",
+      "title": "Render action and Render all",
+      "delivers": [
+        "R7"
+      ],
+      "group": 2,
+      "done": true
+    },
+    {
+      "id": "T5",
+      "title": "DaVinci package uses approved clips",
+      "delivers": [
+        "R10"
+      ],
+      "group": 3,
+      "done": true
+    },
+    {
+      "id": "T6",
+      "title": "Animate board UI with Preview; Workspace step; README",
+      "delivers": [
+        "R6"
+      ],
+      "group": 3,
+      "done": true
+    }
+  ],
+  "test_plan": {
+    "budget": "about 14: 3 unit, 9 integration, 1 browser journey, 1 manual look",
+    "where": "Unit tests for the preset maths (start and end framing, edges always covered). Integration tests against a temp database and project folder with a fake ComfyUI for depth and the real Remotion renderer for one short clip, probed with ffprobe. One Playwright journey: approved voiceover, Animate, pick presets, preview, render, approve, export lists the clip. Joel looks at a few rendered moves."
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "title": "Install the ComfyUI-DepthAnythingV2 custom node and its Small model (steps in the README)",
+      "why": "Parallax, orbit and dolly zoom need a depth map.",
+      "blocks": "depth presets only"
+    },
+    {
+      "id": "A2",
+      "title": "Look at a few rendered moves on real shots",
+      "why": "Checks the intensity levels feel right.",
+      "blocks": "nothing"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q1",
+      "question": "Where does Animate go: after Voiceover (recommended, because voiceover approval changes each shot's length, so clips are rendered once at the final length) or straight after Assets?",
+      "recommendation": "After Voiceover, before the DaVinci package.",
+      "answer": "After Voiceover, before the DaVinci package. (Joel, 2026-12-24)"
+    },
+    {
+      "id": "Q2",
+      "question": "Should the AI suggest a preset for each shot from its storyboard description (Joel can change it), or does every shot start as 'none'?",
+      "recommendation": "Start as 'none' in Stage 1; add AI suggestions later if picking by hand is slow.",
+      "answer": "Every shot starts as 'none'. (Joel, 2026-12-24)"
+    },
+    {
+      "id": "Q3",
+      "question": "Clip format: ProRes 422 HQ (best for DaVinci, large) or H.264 (small, slightly lower quality)?",
+      "recommendation": "ProRes 422 HQ, like the template clips.",
+      "answer": "ProRes 422 HQ. (Joel, 2026-12-24)"
+    }
+  ],
+  "later": [
+    "Stage 2: AI image-to-video (LTX-Video or Wan 2.2 5B in ComfyUI) for chosen hero shots, as another preset type.",
+    "Character consistency (IP-Adapter or a LoRA of Joel) for sketches and finals.",
+    "Talking avatar with lip-sync from the cloned voiceover (LatentSync or MuseTalk).",
+    "Optional paid cloud video models behind a provider switch."
+  ],
+  "approval": {
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-24",
+    "notes": "'approved with your recommendations': Q1 after Voiceover, Q2 every shot starts as 'none', Q3 ProRes 422 HQ."
+  },
+  "timeline": [
+    {
+      "at": "2026-12-24",
+      "what": "Joel asked how the app could emulate Higgsfield AI; the lead proposed staged local equivalents."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel asked for the Animate brief ('approved, go ahead with 005 and the Animate brief'). Brief written for Stage 1. Waiting for approval and Q1-Q3."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved with the recommendations (Q1 after Voiceover, Q2 'none', Q3 ProRes 422 HQ). Implementation starts."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "T1-T6 implemented with tests; all checks green. CA1 (export needs Animate approved) written for Joel's approval."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Reviewer: changes requested, F86-F98. Fixed F86-F89, F92-F97; CA1 withdrawn (export follows the brief); CA2 (R9 wording) and CA3 (route shape) wait for Joel; F98 left for A2."
+    }
+  ],
+  "implementation": {
+    "files": [
+      "src/remotion/motion.ts (new), MoveFrame.tsx (new), Move.tsx (new), Root.tsx",
+      "src/lib/animate/index.ts (new), rules.ts (new)",
+      "src/app/api/projects/[id]/animate/route.ts (new)",
+      "src/lib/assets/comfy.ts (shared job runner, depth job), visual.ts (new, currentVisual moved), media.ts (roles), render.ts (exports)",
+      "src/lib/voice/audio.ts (ffmpeg exported)",
+      "src/lib/pipeline.ts, projects.ts, export/package.ts, steps route",
+      "src/components/AnimateBoard.tsx (new), Workspace.tsx",
+      "README.md",
+      "tests/animate.int.test.ts (new), src/remotion/motion.test.ts (new), tests/helpers.ts, voiceover and spanish tests",
+      "e2e/postproduction.spec.ts, spanish.spec.ts, fixtures.ts"
+    ],
+    "notes": [
+      "Depth: the ComfyUI depth map is turned into a white PNG whose alpha is the nearness (ffmpeg), so the near layer is masked the same way in the browser preview and in Remotion's Chrome.",
+      "Render: Remotion's Chrome loads the still and mask from a loopback server on a random port and random path that lives for one render only.",
+      "The board reads its view with GET /api/projects/[id]/animate instead of a 'scan' action.",
+      "The depth node names (kijai/ComfyUI-DepthAnythingV2: DownloadAndLoadDepthAnythingV2Model, DepthAnything_V2) are checked against a fake ComfyUI only; A1 confirms them on the Mac."
+    ],
+    "checks": {
+      "typecheck": "pass",
+      "lint": "pass",
+      "vitest": "119 passed (real ProRes renders: frame rate, length, brightness, mask effect)",
+      "playwright": "5 passed; Spanish and postproduction journeys passed twice more on repeat",
+      "build": "pass"
+    }
+  },
+  "changes_after_approval": [
+    {
+      "id": "CA1",
+      "what": "Withdrawn: export no longer waits for Animate; it follows the approved brief (stills until Animate is approved).",
+      "status": "withdrawn"
+    },
+    {
+      "id": "CA2",
+      "what": "R9 reworded as one EARS sentence: \"If any shot with a preset other than 'none' has no clip or a stale clip, then the system shall refuse to approve Animate and name those shots.\" Same behaviour.",
+      "was": "The system shall refuse to approve Animate while any shot with a preset other than 'none' has no clip or a stale clip, and shall name those shots.",
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-24"
+    },
+    {
+      "id": "CA3",
+      "what": "The Animate route reads its view with GET instead of a 'scan' action, and also takes approve and unapprove (same checks as the steps route). Depth and render are refused from other sites.",
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-24"
+    }
+  ],
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-24",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F86",
+        "severity": "blocker",
+        "summary": "Export needed Animate approved (unapproved CA1)",
+        "status": "fixed",
+        "fix_applied": "Reverted to the approved brief: the package uses the stills until Animate is approved (report says so while Animate is in progress); the package step unlocks from the voiceover. CA1 withdrawn."
+      },
+      {
+        "id": "F87",
+        "severity": "major",
+        "summary": "Stop could be ignored before the render started",
+        "status": "fixed",
+        "fix_applied": "The abort listener is attached before the bundle/Chrome/selectComposition and aborts are checked between steps; listener removed in finally. Test: abort 300 ms into a render and before it, no clip stored."
+      },
+      {
+        "id": "F88",
+        "severity": "major",
+        "summary": "The depth mask was not awaited and was blocked by CORS in renders",
+        "status": "fixed",
+        "fix_applied": "The file server sends Access-Control-Allow-Origin; Move waits for the mask (delayRender) and fails loudly if it cannot load. Test: black vs half-white mask give different frames (it fails without the header: 'the depth mask could not be loaded')."
+      },
+      {
+        "id": "F89",
+        "severity": "major",
+        "summary": "The move ran over the 1 s handle and the preview over slot + 1 s",
+        "status": "fixed",
+        "fix_applied": "The move ends with the slot and holds during the handle (slotFrames prop); the preview plays over the slot length."
+      },
+      {
+        "id": "F90",
+        "severity": "major",
+        "summary": "R9 had two 'shall's",
+        "status": "waiting for Joel",
+        "fix_applied": "Rewritten as one EARS sentence (CA2, waiting for Joel)."
+      },
+      {
+        "id": "F91",
+        "severity": "minor",
+        "summary": "Route actions differ from the plan",
+        "status": "waiting for Joel",
+        "fix_applied": "Recorded as CA3 (waiting for Joel): GET replaces 'scan'; approve and unapprove on the Animate route with the same checks."
+      },
+      {
+        "id": "F92",
+        "severity": "minor",
+        "summary": "ComfyUI input name could collide",
+        "status": "fixed",
+        "fix_applied": "Each upload gets a random name."
+      },
+      {
+        "id": "F93",
+        "severity": "minor",
+        "summary": "Depth and render ran while Animate was approved",
+        "status": "fixed",
+        "fix_applied": "Refused up front; a file made but not linked is removed with its row."
+      },
+      {
+        "id": "F94",
+        "severity": "minor",
+        "summary": "Loopback server: prototype keys, unhandled stream error",
+        "status": "fixed",
+        "fix_applied": "Map lookup, stream error handler, try/catch with 500."
+      },
+      {
+        "id": "F95",
+        "severity": "minor",
+        "summary": "Render/depth could be triggered from another site",
+        "status": "fixed",
+        "fix_applied": "depth and render need fromStudioOnThisMac (403 otherwise). Test added."
+      },
+      {
+        "id": "F96",
+        "severity": "minor",
+        "summary": "Weak tests",
+        "status": "fixed",
+        "fix_applied": "Added: R1 with assets reopened, R8 end to end (new final, rebuild, stale clip, approval refused), r_frame_rate 30/1, Stop test, mask test, e2e check that the preview moves the picture."
+      },
+      {
+        "id": "F97",
+        "severity": "nit",
+        "summary": "Approve message talked about the package",
+        "status": "fixed",
+        "fix_applied": "Route approve runs requireAnimateInputs first; setStepStatus has its own Animate message."
+      },
+      {
+        "id": "F98",
+        "severity": "nit",
+        "summary": "Ghost edge with strong parallax (no inpainting)",
+        "status": "open (A2)",
+        "fix_applied": "Not changed: Joel checks the look in A2; 'subtle' is the default."
+      }
+    ]
+  }
+}

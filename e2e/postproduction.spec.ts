@@ -32,6 +32,52 @@ test("Phase 4a: voiceover takes, re-take, approval, and the DaVinci package", as
   await page.getByTestId("vo-retake-0-0").click();
   await expect(page.getByTestId("vo-section-audio-0")).not.toHaveAttribute("src", before!);
 
+  // approve: Animate opens (006)
+  await page.getByRole("button", { name: "Approve & continue" }).click();
+  await expect(page.getByRole("heading", { name: "Animate" })).toBeVisible();
+
+  await test.step("006 R2: one card per still shot, every shot starts with no move", async () => {
+    await page.getByRole("button", { name: "Start Animate" }).click();
+    await expect(page.getByTestId("move-S01-01")).toBeVisible();
+    await expect(page.getByLabel("Move S01-01")).toHaveValue("none");
+    await expect(page.getByTestId("move-status-S01-01")).toHaveText("Keeps the still");
+  });
+
+  await test.step("006 R3 + R6: pick a move, intensity and focus point, and preview it in the browser", async () => {
+    await page.getByLabel("Move S01-01").selectOption("push-in");
+    await expect(page.getByTestId("move-status-S01-01")).toHaveText("Not rendered");
+    await page.getByLabel("Intensity S01-01").selectOption("medium");
+    await expect(page.getByLabel("Intensity S01-01")).toBeEnabled(); // saved: the board is not busy
+    const frame = page.getByTestId("move-frame-S01-01");
+    const box = (await frame.boundingBox())!;
+    await frame.click({ position: { x: box.width * 0.25, y: box.height * 0.75 } });
+    await expect(page.getByTestId("move-focus-S01-01")).toHaveAttribute("style", /left: 25%; top: 75%/);
+    const still = frame.locator("img").first();
+    const before = await still.getAttribute("style");
+    await page.getByTestId("move-S01-01").getByRole("button", { name: /^Preview/ }).click();
+    await expect(page.getByTestId("move-previewing-S01-01")).toBeVisible();
+    await expect.poll(() => still.getAttribute("style")).not.toBe(before); // the picture moves
+    await expect(page.getByTestId("move-previewing-S01-01")).toBeHidden({ timeout: 30_000 });
+  });
+
+  await test.step("006 R4: a depth move makes its depth map (mock images) and can be previewed", async () => {
+    await page.getByLabel("Move S02-01").selectOption("parallax");
+    await expect(page.getByTestId("move-depth-S02-01")).toHaveText("Depth map ready.");
+    await expect(page.getByTestId("move-S02-01").getByRole("button", { name: /^Preview/ })).toBeEnabled();
+  });
+
+  await test.step("006 R9: approval names the moves without a clip", async () => {
+    await page.getByRole("button", { name: "Approve & continue" }).click();
+    await expect(page.getByText(/Cannot approve:.*S01-01, S02-01/)).toBeVisible();
+    await page.getByLabel("Move S02-01").selectOption("none");
+  });
+
+  await test.step("006 R7: render the clip", async () => {
+    await page.getByTestId("move-S01-01").getByRole("button", { name: "Render clip" }).click();
+    await expect(page.getByTestId("move-status-S01-01")).toHaveText("Clip ready", { timeout: 120_000 });
+    await expect(page.getByTestId("move-S01-01").getByRole("link", { name: "Open clip" })).toBeVisible();
+  });
+
   // approve: the package step opens; it is exported, not approved
   await page.getByRole("button", { name: "Approve & continue" }).click();
   await expect(page.getByRole("heading", { name: "DaVinci package" })).toBeVisible();
@@ -40,6 +86,7 @@ test("Phase 4a: voiceover takes, re-take, approval, and the DaVinci package", as
   const folder = (await page.getByTestId("export-folder").textContent())!;
   for (const f of ["captions.srt", "timeline.fcpxml", "report.txt", "media", "audio"]) expect(fs.existsSync(path.join(folder, f)), f).toBe(true);
   expect(fs.readdirSync(path.join(folder, "audio"))).toHaveLength(n);
+  expect(fs.readdirSync(path.join(folder, "media"))).toContain("S01-01.mov"); // 006 R10: the clip replaces the still
   await expect(page.getByTestId("export-last")).toContainText("Every shot fills its slot.");
 
   // reopening the voiceover is possible from its step

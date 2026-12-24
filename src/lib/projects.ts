@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, schema } from "./db";
 import { DATA_DIR } from "./config";
 import type { z } from "zod";
 import { fitShots } from "./voice/fit";
+
+import { animateBlockers } from "./animate/rules";
 import { splitSentences } from "./voice/sentences";
 import { ALL_STEPS, STEP_SCHEMAS, assetsMatchBoard, missingCodes, previousStep, type Article, type Beats, type Hooks, type Narrative, type Script, type StepKey } from "./pipeline";
 import { getSettings, type PipelineAiStep } from "./settings";
@@ -142,7 +144,7 @@ export function requireApprovedVoiceover(projectId: string) {
 }
 
 /** The latest step (draft or approved) parsed with its schema, or undefined before it exists. */
-export function getStep<K extends "voiceover" | "export">(projectId: string, step: K) {
+export function getStep<K extends "voiceover" | "animate" | "export">(projectId: string, step: K) {
   const row = latestRow(projectId, step);
   return row ? { status: row.status as "draft" | "approved", data: STEP_SCHEMAS[step].parse(JSON.parse(row.data)) as z.infer<(typeof STEP_SCHEMAS)[K]> } : undefined;
 }
@@ -151,6 +153,7 @@ export function saveStep(projectId: string, step: StepKey, data: unknown, source
   if (step === "storyboard") requireApprovedScript(projectId);
   if (step === "assets") requireApprovedStoryboard(projectId);
   if (step === "voiceover") requireApprovedAssets(projectId);
+  if (step === "animate") requireApprovedVoiceover(projectId);
   if (step === "export") requireApprovedVoiceover(projectId);
   const parsed = STEP_SCHEMAS[step].parse(data);
   const prev = latestRow(projectId, step);
@@ -171,6 +174,10 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
   if (step === "storyboard" && status === "approved") requireApprovedScript(projectId);
   if (step === "assets") requireApprovedStoryboard(projectId);
   if (step === "voiceover") requireApprovedAssets(projectId);
+  if (step === "animate") {
+    const vo = latestRow(projectId, "voiceover");
+    if (!vo || vo.status !== "approved") throw new Error("Approve the voiceover first: Animate renders each shot at the length fitted to the voiceover.");
+  }
   if (step === "export") throw new Error("The DaVinci package is exported, not approved.");
   const row = latestRow(projectId, step);
   if (!row) throw new Error("Nothing to approve yet.");
@@ -228,6 +235,18 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
       const slots = STEP_SCHEMAS.assets.parse(JSON.parse(latestRow(projectId, "assets")!.data));
       data = JSON.stringify({ ...vo, fitted: fitShots(slots.shots, vo) });
     }
+    if (step === "animate") {
+      // R8, R9: built on the latest voiceover, and every shot with a move has an up-to-date clip
+      const vo = latestRow(projectId, "voiceover")!;
+      if (row.createdAt < vo.createdAt) throw new Error("Cannot approve: the voiceover was approved again after these moves were set up. Click Rebuild from assets.");
+      const anim = STEP_SCHEMAS.animate.parse(JSON.parse(row.data));
+      const shots = STEP_SCHEMAS.assets.parse(JSON.parse(latestRow(projectId, "assets")!.data)).shots;
+      const fitted = STEP_SCHEMAS.voiceover.parse(JSON.parse(vo.data)).fitted;
+      const ids = shots.flatMap((s) => [s.finalId, s.renderId]).filter((x): x is string => !!x);
+      const rows = ids.length ? db.select().from(schema.media).where(inArray(schema.media.id, ids)).all() : [];
+      const blockers = animateBlockers(anim, shots, Object.fromEntries(rows.map((r) => [r.id, { createdAt: r.createdAt, kind: r.kind }])), fitted);
+      if (blockers.length) throw new Error(`Cannot approve: ${blockers.join("; ")}.`);
+    }
     // Approval is stamped as a new version so later steps can tell they were built on older input.
     db.insert(schema.stepVersions).values({ ...row, data, id: nanoid(12), version: row.version + 1, status: "approved", source: row.source, createdAt: Date.now() }).run();
   } else {
@@ -272,3 +291,5 @@ export async function runStep(projectId: string, step: PipelineAiStep) {
 // Impact     : getSteps runs the assets step through its schema (defaults filled); other steps unchanged; unparsable data is returned as before.
 //              The export step cannot be approved (it is a list of exports).
 //              Review F51: voiceover approval also refuses when the script is not approved or its sentences changed.
+//              006 (2026-12-24): "animate" step gated on the approved voiceover; its approval refuses outdated setups and
+//              moves without an up-to-date clip (R8, R9). The package does not wait for Animate (review F86).

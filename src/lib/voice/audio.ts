@@ -10,7 +10,7 @@ function tool(name: "ffmpeg" | "ffprobe") {
   return name;
 }
 
-async function ffmpeg(args: string[]) {
+export async function ffmpeg(args: string[]) {
   try {
     await run(tool("ffmpeg"), ["-hide_banner", "-loglevel", "error", "-y", ...args], { maxBuffer: 4 * 1024 * 1024 });
   } catch (e) {
@@ -68,3 +68,4 @@ export function silentWav(seconds: number, rate = 24000) {
 // Date       : 2026-12-23
 // Reason     : Phase 4a: section mixing, recording conversion and the voice reference, with the installed ffmpeg.
 // Impact     : New module; fixed ffmpeg arguments, file paths come only from the studio (never from a request).
+//              006 (2026-12-24): ffmpeg is exported so Animate can turn a depth map into a mask with the same checks.

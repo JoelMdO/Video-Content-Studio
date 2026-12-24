@@ -37,3 +37,11 @@ export async function approvedVoiceover(request: APIRequestContext) {
   expect(id).toBeTruthy();
   return id;
 }
+
+/** 006: Animate started and approved with every shot on "None", so the DaVinci package step is open. */
+export async function approvedAnimate(request: APIRequestContext) {
+  const id = await approvedVoiceover(request);
+  await ok(request.post(`/api/projects/${id}/animate`, { data: { action: "start" } }));
+  await ok(request.post(`/api/projects/${id}/animate`, { data: { action: "approve" } }));
+  return id;
+}
