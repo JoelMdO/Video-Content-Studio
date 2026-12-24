@@ -3,7 +3,7 @@
   "title": "Animate: camera moves for still shots (Stage 1)",
   "route": "feature",
   "branch": "feat/006-animate",
-  "base": "main (a3e7ffe)",
+  "base": "main (PR #6 merged 2026-12-24)",
   "spec": "Joel's request, 2026-12-24: emulate what Higgsfield AI does (cinematic camera moves from a still) with the current app. Agreed approach: Stage 1, free and local: camera-move presets made from each approved still (Ken Burns pan/zoom, and 2.5D parallax from a depth map). Stage 2 (AI image-to-video with LTX-Video or Wan 2.2) and lip-sync avatars are later changes.",
   "summary": "A new Animate step lets Joel give each still shot (final image) a camera-move preset (push in, pull out, pan, tilt, parallax drift, orbit, dolly zoom, or none), with intensity and a focus point, preview it, and render a clip that lasts the shot's fitted length plus a 1 s handle. Parallax presets use a depth map made locally (Depth Anything V2 in ComfyUI); Ken Burns presets need no depth. Clips render with the existing Remotion pipeline. On approval, the DaVinci package uses each shot's clip in place of its still. Video finals and template clips are left as they are.",
   "requirements": [
@@ -315,17 +315,20 @@
     {
       "id": "Q1",
       "question": "Where does Animate go: after Voiceover (recommended, because voiceover approval changes each shot's length, so clips are rendered once at the final length) or straight after Assets?",
-      "recommendation": "After Voiceover, before the DaVinci package."
+      "recommendation": "After Voiceover, before the DaVinci package.",
+      "answer": "After Voiceover, before the DaVinci package. (Joel, 2026-12-24)"
     },
     {
       "id": "Q2",
       "question": "Should the AI suggest a preset for each shot from its storyboard description (Joel can change it), or does every shot start as 'none'?",
-      "recommendation": "Start as 'none' in Stage 1; add AI suggestions later if picking by hand is slow."
+      "recommendation": "Start as 'none' in Stage 1; add AI suggestions later if picking by hand is slow.",
+      "answer": "Every shot starts as 'none'. (Joel, 2026-12-24)"
     },
     {
       "id": "Q3",
       "question": "Clip format: ProRes 422 HQ (best for DaVinci, large) or H.264 (small, slightly lower quality)?",
-      "recommendation": "ProRes 422 HQ, like the template clips."
+      "recommendation": "ProRes 422 HQ, like the template clips.",
+      "answer": "ProRes 422 HQ. (Joel, 2026-12-24)"
     }
   ],
   "later": [
@@ -335,10 +338,10 @@
     "Optional paid cloud video models behind a provider switch."
   ],
   "approval": {
-    "status": "waiting",
-    "by": null,
-    "at": null,
-    "notes": "Waiting for Joel's approval and answers to Q1-Q3."
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-24",
+    "notes": "'approved with your recommendations': Q1 after Voiceover, Q2 every shot starts as 'none', Q3 ProRes 422 HQ."
   },
   "timeline": [
     {
@@ -348,6 +351,10 @@
     {
       "at": "2026-12-24",
       "what": "Joel asked for the Animate brief ('approved, go ahead with 005 and the Animate brief'). Brief written for Stage 1. Waiting for approval and Q1-Q3."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved with the recommendations (Q1 after Voiceover, Q2 'none', Q3 ProRes 422 HQ). Implementation starts."
     }
   ]
 }
