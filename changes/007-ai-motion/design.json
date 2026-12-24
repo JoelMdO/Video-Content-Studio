@@ -389,6 +389,10 @@
     {
       "at": "2026-12-24",
       "what": "Joel approved CA1 and asked the lead to download the Wan 2.2 files."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Spike T0 run and cancelled at step 6/20 (about 3 min per step); Joel's sketch was waiting behind it."
     }
   ],
   "implementation": {
@@ -487,5 +491,11 @@
         "fix_applied": "A failed preview store removes the clip; replaced takes stay on disk like 006 renders (left as is)."
       }
     ]
+  },
+  "spike_T0": {
+    "at": "2026-12-25",
+    "setup": "Real ComfyUI on Joel's M3 16 GB, voice engine off; Wan 2.2 TI2V 5B Q4_K_M + umt5 Q4 + wan2.2_vae from the SSD; 832x480, 73 frames, 20 steps; a 1024x576 project sketch of gears.",
+    "result": "All nodes and files found (wanMissing empty), the workflow was accepted and sampled. About 175-210 s per step (6 of 20 steps in 19 min), so about 65 min for the sampling alone plus the VAE decode. Free memory 17-27% during sampling. Cancelled by the lead at step 6 because Joel's sketch was queued behind it.",
+    "conclusion": "The workflow works, but this size and length are too slow for daily use on this Mac. Needs smaller settings and/or a faster model before the PR is ready (decision for Joel)."
   }
 }
