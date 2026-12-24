@@ -382,6 +382,10 @@
     {
       "at": "2026-12-24",
       "what": "Reviewer: changes requested (F61-F71). F62, F63, F65-F71 fixed with tests; F64 fixed in code and tests. CA1 (F61) and CA2 (the R4 rewrite) wait for Joel."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved CA1 (the parts built beyond the design). CA2 (R4 wording) explained to Joel: translation and voiceover already run per section."
     }
   ],
   "implementation": {
@@ -419,7 +423,7 @@
         "id": "F61",
         "severity": "blocker",
         "summary": "Built parts not listed in the approved design; changes_after_approval missing",
-        "status": "waiting for Joel's approval (changes_after_approval CA1)"
+        "status": "fixed: CA1 approved by Joel"
       },
       {
         "id": "F62",
@@ -525,8 +529,9 @@
       "id": "CA1",
       "finding": "F61",
       "what": "Built beyond the listed parts: GET /api/projects/[id]/voiceover and its 'reference' action; voiceover.referenceLang in the step data; a 'linked' field on GET /api/projects/[id]; translation.json in the Spanish project's folder (translated shot texts and the English storyboard version); one translateVideo function instead of translateScript + translateOnScreenText; the R5/R6 approval hook in the steps route (approveSpanishScript) instead of projects.ts; a note returned after approval when English on-screen texts were kept; and the Workspace fix for /api/projects/undefined/media requests seen on the Settings page (outside 004's scope).",
-      "approved_by": null,
-      "status": "waiting for Joel"
+      "approved_by": "Joel",
+      "status": "approved",
+      "at": "2026-12-24"
     },
     {
       "id": "CA2",
