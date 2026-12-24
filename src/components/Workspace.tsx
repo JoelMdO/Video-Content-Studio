@@ -34,6 +34,7 @@ export function Workspace() {
   const [edits, setEdits] = useState<{ key: string; data: unknown } | null>(null);
   const [busy, setBusy] = useState<"" | "generate" | "save" | "approve">("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [started, setStarted] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
@@ -73,17 +74,19 @@ export function Workspace() {
 
   async function act(action: "generate" | "save" | "approve" | "unapprove") {
     setError("");
+    setNotice("");
     setBusy(action === "unapprove" ? "approve" : action);
     if (action === "generate") { setElapsed(0); setStarted(Date.now()); }
     try {
       if (action === "approve" && dirty) {
         await api(`/api/projects/${id}/steps/${active}`, { method: "POST", json: { action: "save", data: draft } });
       }
-      const d = await api<{ steps: Steps }>(`/api/projects/${id}/steps/${active}`, {
+      const d = await api<{ steps: Steps; note?: string }>(`/api/projects/${id}/steps/${active}`, {
         method: "POST",
         json: action === "save" ? { action, data: draft } : { action },
       });
       setSteps(d.steps);
+      if (d.note) setNotice(d.note);
       setEdits(null);
       if (action === "approve") {
         const next = ALL_STEPS[idx + 1];
@@ -211,6 +214,7 @@ export function Workspace() {
           </div>
         )}
         {error && <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+        {notice && <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="step-notice">{notice}</div>}
 
         {!unlocked ? (
           <div className="card text-sm text-stone-600">Approve the previous step to unlock this one.</div>
@@ -219,7 +223,8 @@ export function Workspace() {
         ) : active === "voiceover" ? (
           <VoiceoverBoard projectId={id} data={current?.data as Voiceover | undefined} approved={current?.status === "approved"} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
         ) : active === "export" ? (
-          <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} language={project.language} linked={linked} />
+          <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} language={project.language} linked={linked}
+            translateBlocker={steps.script?.status !== "approved" ? "Approve the script first: the Spanish version is translated from the approved script." : steps.assets?.status !== "approved" ? "Approve the visual assets first: the Spanish version reuses them." : ""} />
         ) : !current ? (
           <div className="card text-sm text-stone-600">
             {busy === "generate"
@@ -245,4 +250,5 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
 // Reason     : Phase 4a: the Voiceover board and the DaVinci package step in a Phase 4a group.
 // Impact     : No "Save edits" on board steps; the package step has no Approve (it is exported).
 //              004: keeps the last project id while hidden (fixes /api/projects/undefined/media requests from the Settings page).
+//              Review F68: the package page is told why the Spanish version cannot be made yet; a note after approving is shown.
 //              004 R10: the header links a Spanish version and its English project; the package page gets the language and links.

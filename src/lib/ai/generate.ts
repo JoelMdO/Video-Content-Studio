@@ -239,7 +239,8 @@ export async function translateVideo(
       throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) failed to translate section ${i + 1}: ${e instanceof Error ? e.message : String(e)}`);
     });
     const narration = out.narration.trim();
-    if (!narration) throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) returned no translation for section ${i + 1} "${src.beatTitle}". Try again.`);
+    // F65: the message is logged, so it names the section by number only, never its text
+    if (!narration) throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) returned no translation for section ${i + 1}: nothing was created. Try again.`);
     const sameCount = out.shotTexts.length === src.shotTexts.length;
     if (!sameCount) keptEnglish += src.shotTexts.filter(Boolean).length;
     sections.push({

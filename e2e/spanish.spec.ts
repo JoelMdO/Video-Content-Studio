@@ -6,6 +6,16 @@ test("004: make the Spanish version from the DaVinci package page, approve its s
   await page.goto(`/projects/${en}`);
   await expect(page.getByRole("heading", { name: "DaVinci package" })).toBeVisible();
 
+  // R1 (F68): with the English script reopened, the button is disabled and says why
+  await page.getByRole("button", { name: "Script", exact: true }).click();
+  await page.getByRole("button", { name: "Reopen" }).click();
+  await page.getByRole("button", { name: "DaVinci package" }).click();
+  await expect(page.getByTestId("spanish-version-blocked")).toContainText("Approve the script first");
+  await expect(page.getByRole("button", { name: "Make Spanish version" })).toBeDisabled();
+  await page.getByRole("button", { name: "Script", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & continue" }).click();
+  await page.getByRole("button", { name: "DaVinci package" }).click();
+
   // R2: the button sits on the package page; it opens the new Spanish project at its draft script
   await page.getByRole("button", { name: "Make Spanish version" }).click();
   await expect(page).not.toHaveURL(new RegExp(`/projects/${en}$`));

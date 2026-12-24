@@ -6,10 +6,10 @@ import type { Exports, StepKey } from "@/lib/pipeline";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
 type Linked = { source: { id: string; title: string } | null; spanish: { id: string; title: string } | null };
-type Props = { projectId: string; data?: Exports; onSteps: (s: StepsMap) => void; language: string; linked: Linked };
+type Props = { projectId: string; data?: Exports; onSteps: (s: StepsMap) => void; language: string; linked: Linked; translateBlocker: string };
 
 /** R10: exports the DaVinci Resolve package and shows the newest one in Finder. */
-export function ExportPanel({ projectId, data, onSteps, language, linked }: Props) {
+export function ExportPanel({ projectId, data, onSteps, language, linked, translateBlocker }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState<"" | "export" | "reveal" | "translate">("");
   const [error, setError] = useState("");
@@ -65,7 +65,8 @@ export function ExportPanel({ projectId, data, onSteps, language, linked }: Prop
                 Translates the approved script into Mexican Spanish as a new project. You check and approve the translation; then the
                 storyboard and every visual are reused, so no image is made again. Its voiceover uses your Spanish voice reference.
               </p>
-              <button className="btn-secondary" disabled={!!busy} onClick={makeSpanish} data-testid="spanish-version-make">
+              {translateBlocker && <div className="text-amber-800" data-testid="spanish-version-blocked">{translateBlocker}</div>}
+              <button className="btn-secondary" disabled={!!busy || !!translateBlocker} onClick={makeSpanish} data-testid="spanish-version-make">
                 {busy === "translate" ? `Translating… ${elapsed}s` : "Make Spanish version"}
               </button>
               {busy === "translate" && <div className="text-xs text-stone-500">One call per section: a local model can take a few minutes.</div>}
@@ -109,4 +110,5 @@ export function ExportPanel({ projectId, data, onSteps, language, linked }: Prop
 // Date       : 2026-12-23
 // Reason     : Phase 4a R10, R13: the DaVinci package step.
 // Impact     : New component; calls POST /api/projects/[id]/export.
+//              Review F68: the button is disabled, with the reason, while the script or assets are not approved (R1).
 //              004 R2, R3: a "Make Spanish version" card above the export (English projects only), or a link to the one made.

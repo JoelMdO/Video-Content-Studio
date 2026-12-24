@@ -9,7 +9,9 @@ export function mockOutput(step: AiStep | "translate" | "translate-title", promp
       // the source section travels as JSON in the prompt; "[es]" marks every translated text
       const src = JSON.parse(/<source>([\s\S]*)<\/source>/.exec(prompt)![1]) as { beatTitle: string; narration: string; onScreenText: string; shotTexts: string[] };
       const es = (t: string) => (t ? `[es] ${t}` : "");
-      return { beatTitle: es(src.beatTitle), narration: es(src.narration), onScreenText: es(src.onScreenText), shotTexts: src.shotTexts.map(es) };
+      // a narration containing [[no-translation]] comes back empty, so tests can try a failed section (R4)
+      const narration = src.narration.includes("[[no-translation]]") ? "" : es(src.narration);
+      return { beatTitle: es(src.beatTitle), narration, onScreenText: es(src.onScreenText), shotTexts: src.shotTexts.map(es) };
     }
     case "translate-title":
       return { title: `[es] ${/<title>([\s\S]*)<\/title>/.exec(prompt)![1]}` };

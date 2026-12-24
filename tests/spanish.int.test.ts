@@ -27,8 +27,8 @@ function tone(name: string, sec: number) {
   return out;
 }
 
-async function translate(id: string, body: unknown = { language: "es" }) {
-  const res = await translatePost(new Request("http://localhost:3000/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
+async function translate(id: string, body: unknown = { language: "es" }, type = "application/json") {
+  const res = await translatePost(new Request("http://localhost:3000/api", { method: "POST", headers: { "content-type": type }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
@@ -77,6 +77,12 @@ describe("making the Spanish version (R1-R4)", () => {
     expect((await translate(id, { language: "fr" })).status).toBe(400);
   });
 
+  it("F71: refuses a body that is not sent as JSON (a plain form post from another site)", async () => {
+    const en = await projectWithApprovedAssets();
+    expect((await translate(en, { language: "es" }, "text/plain")).status).toBe(415);
+    expect(versionsOf(en)).toHaveLength(0);
+  });
+
   it("R2: makes a linked Spanish project with a translated title and a draft script with the same sections; the English project is unchanged", async () => {
     const en = await projectWithApprovedAssets();
     const before = await projectSteps(en);
@@ -115,13 +121,26 @@ describe("making the Spanish version (R1-R4)", () => {
     expect((await translate(first.json.projectId)).json.error).toContain("already a Spanish version");
   });
 
-  it("R4: when the translation fails, no project is made and the error says which section", async () => {
+  it("R4: when a section's translation fails or comes back empty, no project is made and the error names the section by number", async () => {
     const en = await projectWithApprovedAssets();
     await setSettings({ ...allMock, script: { provider: "ollama", model: "qwen3:8b" } }); // closed port in tests
     const r = await translate(en);
     expect(r.status).toBe(400);
     expect(r.json.error).toContain("failed to translate section 1");
     expect(versionsOf(en)).toHaveLength(0);
+
+    await setSettings(allMock);
+    const script = (await history(en, "script"))[0].data;
+    script.sections[1].narration = "[[no-translation]] Secret beat text.";
+    await step(en, "script", { action: "save", data: script });
+    expect((await step(en, "script", { action: "approve" })).status).toBe(200);
+    const empty = await translate(en);
+    expect(empty.status).toBe(400);
+    expect(empty.json.error).toContain("returned no translation for section 2");
+    expect(empty.json.error).not.toContain(script.sections[1].beatTitle); // F65: the logged message carries no script text
+    expect(versionsOf(en)).toHaveLength(0);
+    const ids = new Set(db.select().from(schema.projects).all().map((p) => p.id));
+    for (const folder of fs.readdirSync(path.join(process.env.DATA_DIR!, "projects"))) expect(ids.has(folder), folder).toBe(true); // no orphan folder
   });
 });
 
@@ -162,11 +181,45 @@ describe("approving the Spanish script (R5, R6)", () => {
       expect(mediaRow(s.finalId).projectId).toBe(es);
       expect(fs.statSync(mine).ino).toBe(fs.statSync(theirs).ino); // hardlinked: the same file, no copy, no new image
     });
-    // a later approval does not carry over again
+    // F63: a later approval does not copy again; it re-stamps the storyboard with the edited title, and nothing is stale
     await step(es, "script", { action: "unapprove" });
-    await step(es, "script", { action: "approve" });
-    expect((await history(es, "storyboard"))).toHaveLength(1);
+    const script = (await history(es, "script"))[0].data;
+    script.sections[0].beatTitle = "Apertura";
+    await step(es, "script", { action: "save", data: script });
+    const again = await step(es, "script", { action: "approve" });
+    expect(again.status, again.json.error).toBe(200);
+    for (const k of ["script", "storyboard", "assets"]) expect(again.json.steps[k].stale, k).toBe(false);
+    expect(again.json.steps.storyboard.data.sections[0].beatTitle).toBe("Apertura");
+    expect(again.json.steps.assets.data.shots[0].sectionTitle).toBe("Apertura");
+    expect(again.json.steps.assets.status).toBe("approved");
+    expect(again.json.steps.assets.data.shots[0].finalId).toBe(esShots[0].finalId); // the same reused files
+    expect(db.select().from(schema.media).where(eq(schema.media.projectId, es)).all()).toHaveLength(esShots.length);
     expect((await projectSteps(en)).assets.version).toBe(enSteps.assets.version);
+  });
+
+  it("F62: when the English storyboard is no longer approved, approving the Spanish script changes nothing", async () => {
+    const en = await projectWithApprovedAssets();
+    const es = (await translate(en)).json.projectId as string;
+    await step(en, "storyboard", { action: "unapprove" });
+    const r = await step(es, "script", { action: "approve" });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain("no longer has an approved storyboard");
+    const steps = await projectSteps(es);
+    expect(steps.script.status).toBe("draft");
+    expect(steps.storyboard).toBeUndefined();
+    expect(db.select().from(schema.media).where(eq(schema.media.projectId, es)).all()).toHaveLength(0);
+  });
+
+  it("F69: when the English storyboard changed after the translation, the English on-screen texts are kept and Joel is told", async () => {
+    const en = await projectWithApprovedAssets();
+    const es = (await translate(en)).json.projectId as string;
+    await step(en, "storyboard", { action: "unapprove" });
+    expect((await step(en, "storyboard", { action: "approve" })).status).toBe(200); // a new approved version
+    const r = await step(es, "script", { action: "approve" });
+    expect(r.status, r.json.error).toBe(200);
+    expect(r.json.note).toContain("kept in English");
+    const enBoard = (await projectSteps(en)).storyboard.data;
+    expect(r.json.steps.storyboard.data.sections[0].shots[0].onScreenText).toBe(enBoard.sections[0].shots[0].onScreenText);
   });
 });
 
@@ -180,6 +233,21 @@ describe("Spanish voice and package (R7-R9)", () => {
     expect(play.status).toBe(200);
     expect((await refGet(new Request("http://localhost:3000/api/voice/reference?lang=fr", { headers: { host: "localhost:3000" } }))).status).toBe(400);
     expect((await setRef(tone("fr.wav", 6), "fr")).status).toBe(400);
+  });
+
+  it("F70: a Phase 4a reference (reference.wav) is read as the English one until an English recording replaces it", async () => {
+    removeRefs();
+    const voiceDir = path.join(process.env.DATA_DIR!, "voice");
+    fs.mkdirSync(voiceDir, { recursive: true });
+    fs.copyFileSync(tone("old.wav", 6), path.join(voiceDir, "reference.wav"));
+    const value = JSON.stringify({ exaggeration: 0.5, cfgWeight: 0.5, watermark: true, referenceName: "old.wav", referenceSec: 6 });
+    db.insert(schema.settings).values({ key: "voice", value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } }).run();
+    const { getVoiceSettings, pickReference } = await import("@/lib/voice/settings");
+    expect(getVoiceSettings().references).toEqual({ en: { name: "old.wav", sec: 6 } });
+    expect(pickReference("en")!.file).toMatch(/voice\/reference\.wav$/);
+    expect((await setRef(tone("new.wav", 6), "en")).status).toBe(200);
+    expect(fs.existsSync(path.join(voiceDir, "reference.wav"))).toBe(false);
+    expect(getVoiceSettings().references.en).toEqual({ name: "new.wav", sec: 6 });
   });
 
   it("R7: Spanish takes use the Spanish reference, English when Joel picks it, and English with a note when there is no Spanish one", async () => {

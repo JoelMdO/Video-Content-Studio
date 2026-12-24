@@ -378,6 +378,10 @@
     {
       "at": "2026-12-24",
       "what": "T1-T6 implemented with tests; all checks green. Sent to the reviewer."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Reviewer: changes requested (F61-F71). F62, F63, F65-F71 fixed with tests; F64 fixed in code and tests. CA1 (F61) and CA2 (the R4 rewrite) wait for Joel."
     }
   ],
   "implementation": {
@@ -400,10 +404,136 @@
       "Workspace keeps its last project id while Cache Components keep the page hidden: fixes the /api/projects/undefined/media requests Joel's log showed on the Settings page."
     ],
     "checks": {
-      "vitest": "12 files, 95 tests passed",
+      "vitest": "12 files, 99 tests passed",
       "lint": "clean",
       "tsc": "clean",
       "playwright": "5 passed (clean copy)"
     }
-  }
+  },
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-24",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F61",
+        "severity": "blocker",
+        "summary": "Built parts not listed in the approved design; changes_after_approval missing",
+        "status": "waiting for Joel's approval (changes_after_approval CA1)"
+      },
+      {
+        "id": "F62",
+        "severity": "major",
+        "summary": "Approving the Spanish script was not all-or-nothing",
+        "status": "fixed",
+        "fix_applied": "approveSpanishScript checks the inputs first, then approves and carries over in one db.transaction; linked files are removed on failure. Test: approving with the English storyboard reopened changes nothing."
+      },
+      {
+        "id": "F63",
+        "severity": "major",
+        "summary": "A re-approved Spanish script left the carried-over storyboard stale",
+        "status": "fixed",
+        "fix_applied": "A later approval re-stamps the storyboard (and asset slots when titles changed) with the Spanish titles, keeping their status. Test: edit a title, re-approve, nothing stale, same files."
+      },
+      {
+        "id": "F64",
+        "severity": "major",
+        "summary": "R4 could not happen as written (one call per section)",
+        "status": "fixed in code and tests; the R4 rewrite waits for Joel's approval (CA2)",
+        "fix_applied": "Mock returns an empty narration for [[no-translation]]; the R4 test covers both a failed and an empty section."
+      },
+      {
+        "id": "F65",
+        "severity": "major",
+        "summary": "A beat title could reach the log through an error message",
+        "status": "fixed",
+        "fix_applied": "The empty-translation error names the section by number only; the test checks the title is not in it."
+      },
+      {
+        "id": "F66",
+        "severity": "minor",
+        "summary": "Creating the Spanish project was not one transaction",
+        "status": "fixed",
+        "fix_applied": "translation.json is written first, then the project and its steps in one transaction; the folder is removed on failure. The test checks no orphan folder is left."
+      },
+      {
+        "id": "F67",
+        "severity": "minor",
+        "summary": "Changing a Spanish version's language hid it, allowing a second one",
+        "status": "fixed",
+        "fix_applied": "spanishVersionOf matches on source_project_id only."
+      },
+      {
+        "id": "F68",
+        "severity": "minor",
+        "summary": "The Make Spanish version card ignored whether script and assets are approved",
+        "status": "fixed",
+        "fix_applied": "The package page disables Make Spanish version and shows why while the script or assets are not approved; checked in the browser journey."
+      },
+      {
+        "id": "F69",
+        "severity": "minor",
+        "summary": "Shot texts could land on the wrong shots if the English storyboard changed",
+        "status": "fixed",
+        "fix_applied": "translation.json keeps the English storyboard version; another version keeps the English texts and the approval returns a note shown on the page. Test added."
+      },
+      {
+        "id": "F70",
+        "severity": "minor",
+        "summary": "Missing tests: legacy reference.wav; picker before Start",
+        "status": "fixed (test added; the picker is already shown only after Start)",
+        "fix_applied": "Test: a Phase 4a reference.wav and its settings read as English; an English upload removes it."
+      },
+      {
+        "id": "F71",
+        "severity": "nit",
+        "summary": "The translate route accepted a cross-site simple POST",
+        "status": "fixed",
+        "fix_applied": "The translate route answers 415 unless the body is application/json. Test added."
+      }
+    ]
+  },
+  "review_security_checks": [
+    {
+      "area": "Input",
+      "result": "ok",
+      "checked": "Translate body is z.literal('es') and JSON only (F71); lang checked against a fixed list before any path is built."
+    },
+    {
+      "area": "Paths",
+      "result": "ok",
+      "checked": "translation.json under the server's project id; media copied through resolveMediaPath with new names; hardlinks never written in place."
+    },
+    {
+      "area": "Data / logs",
+      "result": "ok",
+      "checked": "Logs carry counts and ids; the empty-translation error names the section by number (F65 fixed)."
+    },
+    {
+      "area": "Secrets",
+      "result": "ok",
+      "checked": "No env files or variables added."
+    },
+    {
+      "area": "Dependencies",
+      "result": "ok",
+      "checked": "None added."
+    }
+  ],
+  "changes_after_approval": [
+    {
+      "id": "CA1",
+      "finding": "F61",
+      "what": "Built beyond the listed parts: GET /api/projects/[id]/voiceover and its 'reference' action; voiceover.referenceLang in the step data; a 'linked' field on GET /api/projects/[id]; translation.json in the Spanish project's folder (translated shot texts and the English storyboard version); one translateVideo function instead of translateScript + translateOnScreenText; the R5/R6 approval hook in the steps route (approveSpanishScript) instead of projects.ts; a note returned after approval when English on-screen texts were kept; and the Workspace fix for /api/projects/undefined/media requests seen on the Settings page (outside 004's scope).",
+      "approved_by": null,
+      "status": "waiting for Joel"
+    },
+    {
+      "id": "CA2",
+      "finding": "F64",
+      "what": "Rewrite R4 to: 'If the AI translation of any section fails or comes back with an empty narration, then the system shall create no project and say which section failed (by number).'",
+      "approved_by": null,
+      "status": "waiting for Joel"
+    }
+  ]
 }
