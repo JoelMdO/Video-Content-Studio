@@ -228,6 +228,10 @@
     {
       "at": "2026-12-25",
       "what": "Review F107-F112 fixed; PR marked ready."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "CA1: card lock after Use sketch as final, with Back to sketch."
     }
   ],
   "implementation": {
@@ -248,7 +252,7 @@
     "checks": {
       "tsc": "pass",
       "eslint": "pass",
-      "vitest": "127 passed",
+      "vitest": "128 passed",
       "playwright": "5 passed"
     }
   },
@@ -300,5 +304,15 @@
         "fix_applied": "Corrected; imports merged."
       }
     ]
-  }
+  },
+  "changes_after_approval": [
+    {
+      "id": "CA1",
+      "what": "Joel (2026-12-25): once a shot's final is its sketch, the card's sketch tools are locked (Generate brief + sketch prompt, Draw/Redraw sketch, the sketch prompt box); Upload final stays so a real final can replace it. A Back to sketch button (route action sketch-final-undo, studio page only) removes the sketch final and its file and unlocks the card.",
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-25",
+      "notes": "Requested by Joel: 'after sketch gets final, the buttons around it (same card) shall be disable'. Back to sketch added so the lock is never a dead end."
+    }
+  ]
 }

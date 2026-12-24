@@ -135,4 +135,18 @@ describe("008 Use sketch as final", () => {
     }
     expect((await shotOf(id, "S01-01")).finalId).toBeUndefined();
   });
+
+  it("CA1: Back to sketch removes only a sketch final (and its file); a real final is refused", async () => {
+    const { id } = await withSketches(2);
+    await assets(id, { action: "sketch-final", code: "S01-01" });
+    const final = (await shotOf(id, "S01-01")).finalId;
+    const file = path.join(projectDir(id), mediaRow(final).path);
+    const r = await assets(id, { action: "sketch-final-undo", code: "S01-01" });
+    expect(r.status, r.json.error).toBe(200);
+    expect((await shotOf(id, "S01-01")).finalId).toBeUndefined();
+    expect(r.json.checklist).toContain("S01-01");
+    expect(fs.existsSync(file)).toBe(false);
+    expect((await uploadRaw(id, png, "S01-02")).status).toBe(200);
+    expect((await assets(id, { action: "sketch-final-undo", code: "S01-02" })).json.error).toContain("is not its sketch");
+  });
 });

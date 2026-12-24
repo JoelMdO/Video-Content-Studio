@@ -194,6 +194,17 @@ export async function sketchesAsFinals(projectId: string) {
   return { done, skipped, failed };
 }
 
+/** 008 CA1: Back to sketch: the shot's sketch final is removed, so its sketch tools unlock (only a final made from the sketch). */
+export function removeSketchFinal(projectId: string, code: string) {
+  requireDraftAssets(projectId);
+  const shot = findShot(projectId, code);
+  const row = shot.finalId ? getMedia(projectId, shot.finalId) : undefined;
+  if (!row || row.source !== "sketch") throw new Error(`The final of ${code} is not its sketch: nothing to undo.`);
+  updateShots(projectId, { [code]: (s) => (s.finalId === shot.finalId ? { ...s, finalId: undefined } : s) });
+  if (findShot(projectId, code).finalId === undefined) discardMedia(projectId, row.id);
+  console.log("[assets] back to sketch project=%s shot=%s", projectId, code);
+}
+
 export { requireAssets, startAssets, findShot } from "./store";
 export { scanDrop } from "./drop";
 export { renderTemplate } from "./render";
@@ -229,5 +240,6 @@ export function assetsView(projectId: string) {
 //              Review F36: writeSketchPrompt drafts only the prompt, keeping an existing (maybe edited) brief.
 //              008 (2026-12-25): sketchAsFinal and sketchesAsFinals save a shot's sketch as its final (1920x1080 PNG, source "sketch").
 //              Review F108-F112: re-checked before linking; the bulk run links in one version and names failed shots.
+//              CA1: removeSketchFinal (Back to sketch).
 //              Joel: a saved prompt edit sets sketchPromptEdited; an AI draft clears it (the board confirms before replacing).
 //              006: currentVisual moved to ./visual (pure, so the step rules in projects.ts can use it); re-exported here.

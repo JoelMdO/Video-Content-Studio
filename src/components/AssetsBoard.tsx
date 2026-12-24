@@ -353,6 +353,8 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
               const tpl = templates[shot.code] ?? shot.template ?? { name: "title-card", fields: defaultFields("title-card", shot) };
               const setTpl = (t: { name: string; fields: Record<string, string> }) => setTemplates({ ...templates, [shot.code]: t });
               const working = busy.endsWith(`:${shot.code}`);
+              // 008 CA1: once the sketch is the final, the card's sketch tools are locked (Back to sketch unlocks; Upload final still replaces it)
+              const sketchFinal = visual?.source === "final" && view?.media[visual.mediaId]?.source === "sketch";
               return (
                 <div key={shot.code} className="card space-y-2 !p-3" data-testid={`slot-${shot.code}`}>
                   <div className="flex items-center justify-between gap-2">
@@ -401,7 +403,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                     <div>
                       <label className="label">Sketch prompt</label>
                       <textarea
-                        className="field h-16 text-xs" aria-label={`Sketch prompt ${shot.code}`} maxLength={1000}
+                        className="field h-16 text-xs" aria-label={`Sketch prompt ${shot.code}`} maxLength={1000} readOnly={sketchFinal}
                         placeholder="Generate drafts this. Main subject first, then action, framing and background. English, no colours or text."
                         value={prompts[shot.code] ?? shot.sketchPrompt}
                         onChange={(e) => setPrompts({ ...prompts, [shot.code]: e.target.value })}
@@ -440,7 +442,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                                   .then(() => setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code))));
                               }
                             }}
-                            disabled={!!busy || !comfyReady || !(prompts[shot.code] ?? shot.sketchPrompt).trim()}
+                            disabled={!!busy || sketchFinal || !comfyReady || !(prompts[shot.code] ?? shot.sketchPrompt).trim()}
                             title={!comfyReady ? "Start ComfyUI above first" : undefined}
                           >
                             {shot.sketchId ? "Redraw sketch" : "Draw sketch"}
@@ -476,7 +478,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="btn-secondary" disabled={!!busy}
+                      className="btn-secondary" disabled={!!busy || sketchFinal}
                       onClick={() => {
                         const editing = prompts[shot.code] !== undefined && prompts[shot.code] !== shot.sketchPrompt;
                         if (!isTemplate && (shot.sketchPromptEdited || editing)
@@ -487,11 +489,16 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                     >
                       {busy === `generate:${shot.code}` ? "Working…" : isTemplate ? "Generate brief" : "Generate brief + sketch prompt"}
                     </button>
-                    {!isTemplate && shot.sketchId && (
+                    {!isTemplate && shot.sketchId && (sketchFinal ? (
+                      <button className="btn-secondary" disabled={!!busy || !!view?.approved} title="Removes the sketch as final, so the sketch can be changed again"
+                        onClick={() => run(`sketch-final-undo:${shot.code}`, { action: "sketch-final-undo", code: shot.code })} data-testid={`sketch-final-undo-${shot.code}`}>
+                        {busy === `sketch-final-undo:${shot.code}` ? "Unlocking…" : "Back to sketch"}
+                      </button>
+                    ) : (
                       <button className="btn-secondary" disabled={!!busy || !!view?.approved} onClick={() => applySketch(shot.code, done)} data-testid={`sketch-final-${shot.code}`}>
                         {busy === `sketch-final:${shot.code}` ? "Saving…" : "Use sketch as final"}
                       </button>
-                    )}
+                    ))}
                     <label className={`btn-secondary cursor-pointer ${busy ? "pointer-events-none opacity-50" : ""}`}>
                       {busy === `upload:${shot.code}` ? "Uploading…" : "Upload final"}
                       <input
@@ -531,3 +538,4 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 //              edit, then calls the "sketch" action; it is disabled until ComfyUI runs with the model (always ready when images are mocked).
 //              008 (2026-12-25): Use sketch as final on cards with a sketch (asks before replacing a final), Use sketches for all
 //              missing finals with the skipped shots named, and a 'Final: sketch' badge.
+//              CA1 (Joel): a card whose final is its sketch locks Generate, Draw/Redraw and the sketch prompt; Back to sketch unlocks it.
