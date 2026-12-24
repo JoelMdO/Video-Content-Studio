@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TEMPLATE_NAMES } from "../remotion/templates";
+import { MOTION_INTENSITIES, MOTION_PRESETS } from "../remotion/motion";
 
 export const ArticleSchema = z.object({
   title: z.string(),
@@ -144,6 +145,29 @@ export type VoiceSentence = z.infer<typeof VoiceSentenceSchema>;
 export type VoiceSection = z.infer<typeof VoiceSectionSchema>;
 export type Voiceover = z.infer<typeof VoiceoverSchema>;
 
+/**
+ * 006 Animate: the camera move of one still shot. stillId is the still it was set up for; depthId the depth map made
+ * from depthFor; clipId the rendered clip and clipKey what it was rendered from (still, frames, move), so a change shows.
+ */
+export const AnimateShotSchema = z.object({
+  code: z.string().regex(/^S\d{2}-\d{2}$/),
+  stillId: z.string(),
+  preset: z.enum(MOTION_PRESETS).default("none"),
+  intensity: z.enum(MOTION_INTENSITIES).default("subtle"),
+  focus: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).default({ x: 0.5, y: 0.5 }),
+  depthId: z.string().optional(),
+  depthFor: z.string().optional(),
+  clipId: z.string().optional(),
+  clipKey: z.string().optional(),
+});
+export const AnimateSchema = z.object({
+  shots: z.array(AnimateShotSchema).max(1200),
+  /** Shots whose visual already moves (a video final or a template clip): listed, never animated. */
+  moving: z.array(z.string()).max(1200).default([]),
+});
+export type AnimateShot = z.infer<typeof AnimateShotSchema>;
+export type Animate = z.infer<typeof AnimateSchema>;
+
 /** Every package exported for DaVinci Resolve, newest last. */
 export const ExportSchema = z.object({
   exports: z.array(z.object({ at: z.number(), folder: z.string(), report: z.array(z.string()).default([]) })).max(500),
@@ -164,7 +188,7 @@ export function codeFromFileName(name: string) {
   return m ? m[0].toUpperCase() : null;
 }
 
-export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script" | "storyboard" | "assets" | "voiceover" | "export";
+export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script" | "storyboard" | "assets" | "voiceover" | "animate" | "export";
 
 export const PHASE1_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
   { key: "article", label: "Article", description: "Import and clean the blog article", ai: false },
@@ -184,6 +208,7 @@ export const PHASE3_STEPS: { key: StepKey; label: string; description: string; a
 
 export const PHASE4_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
   { key: "voiceover", label: "Voiceover", description: "The script spoken in your cloned voice, sentence by sentence, or your own recording", ai: false },
+  { key: "animate", label: "Animate", description: "Camera moves for still shots: push in, pan, parallax and more, rendered as clips", ai: false },
   { key: "export", label: "DaVinci package", description: "Named media, voiceover, SRT captions and an FCPXML timeline for DaVinci Resolve", ai: false },
 ];
 
@@ -203,6 +228,7 @@ export const STEP_SCHEMAS = {
   storyboard: StoryboardSchema,
   assets: AssetsSchema,
   voiceover: VoiceoverSchema,
+  animate: AnimateSchema,
   export: ExportSchema,
 } as const;
 
@@ -279,3 +305,4 @@ export function assetsMatchBoard(assets: Assets, board: Storyboard) {
 //              Phase 4a: voiceover and export (DaVinci package) steps with their schemas; Phase 4b extras listed as "soon".
 // Impact     : AssetShotSchema.sketchPrompt defaults to "": existing assets JSON parses unchanged.
 //              StepKey, ALL_STEPS and STEP_SCHEMAS gain "voiceover" and "export" after "assets". Earlier steps unchanged.
+//              006 (2026-12-24): "animate" step between voiceover and export (AnimateSchema: one camera move per still shot).

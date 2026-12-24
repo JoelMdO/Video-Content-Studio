@@ -13,7 +13,7 @@ import { GET as refGet, POST as refPost } from "@/app/api/voice/reference/route"
 import { POST as translatePost } from "@/app/api/projects/[id]/translate/route";
 import { GET as projectGet } from "@/app/api/projects/[id]/route";
 import { GET as voGet } from "@/app/api/projects/[id]/voiceover/route";
-import { exportAction, history, projectSteps, projectWithApprovedAssets, projectWithApprovedScript, setSettings, step, voiceover } from "./helpers";
+import { approveAnimate, exportAction, history, projectSteps, projectWithApprovedAssets, projectWithApprovedScript, setSettings, step, voiceover } from "./helpers";
 
 const STUDIO = { origin: "http://localhost:3000", host: "localhost:3000" };
 const FFMPEG = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((f) => fs.existsSync(f)) ?? "ffmpeg";
@@ -367,6 +367,7 @@ describe("Spanish voice and package (R7-R9)", () => {
     }
     const ok = await voiceover(es, { action: "approve" });
     expect(ok.status, ok.json.error).toBe(200);
+    await approveAnimate(es);
     const ex = await exportAction(es, "export");
     expect(ex.status, ex.json.error).toBe(200);
     const folder = ex.json.folder as string;

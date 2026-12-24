@@ -241,7 +241,7 @@
         "R7"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T2",
@@ -253,7 +253,7 @@
         "R9"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T3",
@@ -263,7 +263,7 @@
         "R5"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T4",
@@ -272,7 +272,7 @@
         "R7"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T5",
@@ -281,7 +281,7 @@
         "R10"
       ],
       "group": 3,
-      "done": false
+      "done": true
     },
     {
       "id": "T6",
@@ -290,7 +290,7 @@
         "R6"
       ],
       "group": 3,
-      "done": false
+      "done": true
     }
   ],
   "test_plan": {
@@ -355,6 +355,45 @@
     {
       "at": "2026-12-24",
       "what": "Joel approved with the recommendations (Q1 after Voiceover, Q2 'none', Q3 ProRes 422 HQ). Implementation starts."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "T1-T6 implemented with tests; all checks green. CA1 (export needs Animate approved) written for Joel's approval."
+    }
+  ],
+  "implementation": {
+    "files": [
+      "src/remotion/motion.ts (new), MoveFrame.tsx (new), Move.tsx (new), Root.tsx",
+      "src/lib/animate/index.ts (new), rules.ts (new)",
+      "src/app/api/projects/[id]/animate/route.ts (new)",
+      "src/lib/assets/comfy.ts (shared job runner, depth job), visual.ts (new, currentVisual moved), media.ts (roles), render.ts (exports)",
+      "src/lib/voice/audio.ts (ffmpeg exported)",
+      "src/lib/pipeline.ts, projects.ts, export/package.ts, steps route",
+      "src/components/AnimateBoard.tsx (new), Workspace.tsx",
+      "README.md",
+      "tests/animate.int.test.ts (new), src/remotion/motion.test.ts (new), tests/helpers.ts, voiceover and spanish tests",
+      "e2e/postproduction.spec.ts, spanish.spec.ts, fixtures.ts"
+    ],
+    "notes": [
+      "Depth: the ComfyUI depth map is turned into a white PNG whose alpha is the nearness (ffmpeg), so the near layer is masked the same way in the browser preview and in Remotion's Chrome.",
+      "Render: Remotion's Chrome loads the still and mask from a loopback server on a random port and random path that lives for one render only.",
+      "The board reads its view with GET /api/projects/[id]/animate instead of a 'scan' action.",
+      "The depth node names (kijai/ComfyUI-DepthAnythingV2: DownloadAndLoadDepthAnythingV2Model, DepthAnything_V2) are checked against a fake ComfyUI only; A1 confirms them on the Mac."
+    ],
+    "checks": {
+      "typecheck": "pass",
+      "lint": "pass",
+      "vitest": "115 passed (real ProRes renders checked with ffprobe and frame brightness)",
+      "playwright": "5 passed",
+      "build": "pass (first try hit a 'database is locked' race between build workers on the default data folder; passed on retry)"
+    }
+  },
+  "changes_after_approval": [
+    {
+      "id": "CA1",
+      "what": "The DaVinci package now needs Animate approved (it is the step before it). Projects already past Voiceover must press Start Animate and Approve once (every shot on None) before exporting again; their package is then exactly as before. The brief only said those projects keep using stills until Animate is approved.",
+      "why": "The workspace unlocks each step from the one before it, and the package must know which clips are final. One extra approval keeps the order simple and the export unambiguous.",
+      "status": "waiting for Joel"
     }
   ]
 }

@@ -13,7 +13,7 @@ const run = promisify(execFile);
 
 // The bundle is made once per process (it takes several seconds) and reused for every render.
 let bundleCache: Promise<string> | undefined;
-async function serveUrl() {
+export async function serveUrl() {
   bundleCache ??= (async () => {
     const { bundle } = await import("@remotion/bundler");
     return bundle({
@@ -37,7 +37,7 @@ const chromeCacheDir = path.join(os.homedir(), "Library", "Caches", "content-stu
  * folder (only when the copy is missing or incomplete: a marker file is written last). Returns the
  * absolute path of the copied executable.
  */
-async function chromeExecutable(ensureBrowser: typeof import("@remotion/renderer").ensureBrowser) {
+export async function chromeExecutable(ensureBrowser: typeof import("@remotion/renderer").ensureBrowser) {
   let source: string;
   try {
     const status = await ensureBrowser();
@@ -145,3 +145,9 @@ export async function renderTemplate(projectId: string, code: string, template: 
   );
   updateShots(projectId, { [code]: (s) => ({ ...s, renderId: mediaId, template: { name: template.name, fields: template.fields } }) });
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-24
+// Reason     : 006 Animate renders with the same Remotion bundle and Chrome copy: serveUrl and chromeExecutable are exported.
+// Impact     : No behaviour change for template renders.

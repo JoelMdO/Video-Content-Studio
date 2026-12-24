@@ -107,6 +107,35 @@ export async function voiceover(id: string, body: unknown) {
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
+/** Mock pipeline up to an approved voiceover (mock takes for every section): Animate is open. */
+export async function projectWithApprovedVoiceover(files: Record<string, { name: string; type: string; body: BodyInit }> = {}) {
+  const id = await projectWithApprovedAssets(files);
+  const started = await voiceover(id, { action: "start" });
+  if (started.status !== 200) throw new Error(`voiceover start: ${started.json.error}`);
+  for (const s of started.json.steps.voiceover.data.sections as { index: number }[]) {
+    const r = await voiceover(id, { action: "generate", section: s.index });
+    if (r.status !== 200) throw new Error(`voiceover generate: ${r.json.error}`);
+  }
+  const ok = await voiceover(id, { action: "approve" });
+  if (ok.status !== 200) throw new Error(`voiceover approve: ${ok.json.error}`);
+  return id;
+}
+
+/** 006: POST /api/projects/[id]/animate. */
+export async function animate(id: string, body: unknown, signal?: AbortSignal) {
+  const { POST } = await import("@/app/api/projects/[id]/animate/route");
+  const res = await POST(new Request("http://test/api", { method: "POST", body: JSON.stringify(body), signal }), { params: Promise.resolve({ id }) } as never);
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+/** 006: Animate started and approved with every shot on "none", so the package can be exported. */
+export async function approveAnimate(id: string) {
+  for (const action of ["start", "approve"]) {
+    const r = await animate(id, { action });
+    if (r.status !== 200) throw new Error(`animate ${action}: ${r.json.error}`);
+  }
+}
+
 export async function exportAction(id: string, action: string, headers: Record<string, string> = {}) {
   const { POST } = await import("@/app/api/projects/[id]/export/route");
   const res = await POST(new Request("http://localhost:3000/api", { method: "POST", headers, body: JSON.stringify({ action }) }), { params: Promise.resolve({ id }) } as never);

@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { inArray } from "drizzle-orm";
 import { db, schema } from "../db";
 import { projectDir } from "../config";
-import { getAssetsStep, getProject, getStep, getSteps, requireApprovedAssets, requireApprovedVoiceover, saveStep } from "../projects";
+import { getAssetsStep, getProject, getStep, getSteps, requireApprovedAnimate, requireApprovedAssets, requireApprovedVoiceover, saveStep } from "../projects";
 import { currentVisual } from "../assets";
 import { resolveMediaPath } from "../assets/media";
 import { FPS } from "../voice/fit";
@@ -38,13 +38,17 @@ export async function exportPackage(projectId: string) {
   requireApprovedVoiceover(projectId);
   // R1: the assets were approved again after the voiceover: the fitted lengths may no longer match the shots
   if (getSteps(projectId).voiceover?.stale) throw new Error("The visual assets changed after the voiceover was approved: reopen the voiceover and approve it again to refit the shots.");
+  // 006 R10: the approved camera moves replace their stills
+  requireApprovedAnimate(projectId);
+  if (getSteps(projectId).animate?.stale) throw new Error("The voiceover was approved again after Animate: reopen Animate, rebuild it from the assets and approve it again.");
+  const clips = new Map(getStep(projectId, "animate")!.data.shots.filter((e) => e.preset !== "none" && e.clipId).map((e) => [e.code, e.clipId!]));
   const project = getProject(projectId)!;
   const vo = getStep(projectId, "voiceover")!.data;
   const shots = getAssetsStep(projectId)!.data.shots;
   const orphans = shots.filter((s) => !vo.sections.some((x) => x.index === s.sectionIndex)).map((s) => s.code);
   if (orphans.length) throw new Error(`Shots ${orphans.join(", ")} have no voiceover section: rebuild the voiceover from the script.`);
 
-  const ids = [...shots.flatMap((s) => [s.finalId, s.renderId]), ...vo.sections.map((s) => s.audioId)].filter((x): x is string => !!x);
+  const ids = [...shots.flatMap((s) => [s.finalId, s.renderId]), ...clips.values(), ...vo.sections.map((s) => s.audioId)].filter((x): x is string => !!x);
   const rows = ids.length ? db.select().from(schema.media).where(inArray(schema.media.id, ids)).all() : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
   const created = Object.fromEntries(rows.map((r) => [r.id, r.createdAt]));
@@ -74,7 +78,8 @@ export async function exportPackage(projectId: string) {
     const own = shots.filter((s) => s.sectionIndex === section.index).sort((a, b) => a.shotIndex - b.shotIndex);
     for (const shot of own) {
       const frames = Math.max(1, Math.round((vo.fitted[shot.code] ?? shot.durationSec) * FPS));
-      const visual = currentVisual(shot, created);
+      const clip = clips.get(shot.code);
+      const visual = clip ? { mediaId: clip } : currentVisual(shot, created);
       const row = visual ? byId.get(visual.mediaId) : undefined;
       const file = row ? resolveMediaPath(row) : null;
       if (!row || !file) {
@@ -135,3 +140,5 @@ export function revealPackage(projectId: string) {
 // Date       : 2026-12-23
 // Reason     : Phase 4a R10, R11, R13: the DaVinci Resolve package and "Show in Finder".
 // Impact     : New module. Writes only inside the project's export/ folder; records the "export" step.
+//              006 (2026-12-24) R10: needs Animate approved and up to date; a shot with a move uses its clip (it runs 1 s past
+//              the slot, the timeline takes the slot's length); shots on "None" keep their still.

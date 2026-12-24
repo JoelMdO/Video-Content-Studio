@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { approvedVoiceover } from "./fixtures";
+import { approvedAnimate } from "./fixtures";
 
 test("004: make the Spanish version from the DaVinci package page, approve its script, and move between both projects", async ({ page, request }) => {
-  const en = await approvedVoiceover(request);
+  const en = await approvedAnimate(request);
   await page.goto(`/projects/${en}`);
   await expect(page.getByRole("heading", { name: "DaVinci package" })).toBeVisible();
 
