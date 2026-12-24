@@ -134,6 +134,8 @@ export const VoiceSectionSchema = z.object({
 });
 export const VoiceoverSchema = z.object({
   gapSec: z.number().min(0).max(3).default(0.3),
+  /** 004 R7: whose language's voice reference the takes are cloned from; the project's language when unset. */
+  referenceLang: z.enum(["en", "es"]).optional(),
   sections: z.array(VoiceSectionSchema).max(200),
   /** Shot code -> length in seconds, fitted to the section audio when the voiceover is approved. */
   fitted: z.record(z.string(), z.number()).default({}),

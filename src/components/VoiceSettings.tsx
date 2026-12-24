@@ -2,14 +2,16 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
-type Voice = { exaggeration: number; cfgWeight: number; watermark: boolean; referenceName?: string; referenceSec?: number };
+type Lang = "en" | "es";
+type Voice = { exaggeration: number; cfgWeight: number; watermark: boolean; references: Partial<Record<Lang, { name: string; sec: number }>> };
+const LANGS: { lang: Lang; label: string }[] = [{ lang: "en", label: "English" }, { lang: "es", label: "Spanish" }];
 
-/** R2: the voice reference (Joel's 15-30 s recording) and the voice style. */
+/** R2, R8: the voice references (Joel's 15-30 s recordings, one per language) and the voice style. */
 export function VoiceSettings() {
   const [v, setV] = useState<Voice | null>(null);
   const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [refKey, setRefKey] = useState(0); // reloads the player after a new reference
+  const [busy, setBusy] = useState<Lang | "">("");
+  const [refKey, setRefKey] = useState(0); // reloads the players after a new reference
 
   useEffect(() => {
     api<{ voice: Voice }>("/api/voice").then((d) => setV(d.voice), (e) => setMsg((e as Error).message));
@@ -17,22 +19,22 @@ export function VoiceSettings() {
 
   if (!v) return msg ? <p className="text-sm text-red-800">{msg}</p> : null;
 
-  async function upload(file: File) {
+  async function upload(lang: Lang, file: File) {
     setMsg("");
-    setBusy(true);
+    setBusy(lang);
     try {
-      const res = await fetch(`/api/voice/reference?name=${encodeURIComponent(file.name)}`, {
+      const res = await fetch(`/api/voice/reference?lang=${lang}&name=${encodeURIComponent(file.name)}`, {
         method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" },
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || `Upload failed (${res.status})`);
       setV(d.voice);
       setRefKey((k) => k + 1);
-      setMsg("Voice reference saved.");
+      setMsg(`${LANGS.find((l) => l.lang === lang)!.label} voice reference saved.`);
     } catch (e) {
       setMsg((e as Error).message);
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -53,22 +55,32 @@ export function VoiceSettings() {
         <h2 className="text-lg font-semibold">Voice</h2>
         <p className="text-sm text-stone-600">The voiceover is spoken in your voice, cloned from a short recording.</p>
       </div>
-      <div className="space-y-2 text-sm">
-        <div className="font-medium">Voice reference</div>
-        {v.referenceName ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <span data-testid="voice-reference">{v.referenceName} · {v.referenceSec} s</span>
-            <audio key={refKey} controls preload="none" src={`/api/voice/reference?v=${refKey}`} className="h-8" />
-          </div>
-        ) : (
-          <div className="text-amber-800">No reference yet: record 15 to 30 seconds of yourself reading naturally, in a quiet room.</div>
-        )}
-        <label className="btn-secondary inline-block cursor-pointer">
-          {busy ? "Uploading…" : v.referenceName ? "Replace recording" : "Upload recording"}
-          <input type="file" accept=".wav,.mp3,.m4a,.aac,.flac,audio/*" className="hidden" disabled={busy}
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} data-testid="voice-reference-input" />
-        </label>
-        <div className="text-xs text-stone-500">5 to 60 seconds; wav, mp3, m4a, aac or flac.</div>
+      <div className="space-y-3 text-sm">
+        <div>
+          <div className="font-medium">Voice references</div>
+          <div className="text-xs text-stone-500">One per language: a video uses the one for its language, or the other when it has none. 5 to 60 seconds (15 to 30 is best); wav, mp3, m4a, aac or flac.</div>
+        </div>
+        {LANGS.map(({ lang, label }) => {
+          const ref = v.references[lang];
+          return (
+            <div key={lang} className="flex flex-wrap items-center gap-3" data-testid={`voice-reference-${lang}`}>
+              <span className="w-16 font-medium">{label}</span>
+              {ref ? (
+                <>
+                  <span data-testid={`voice-reference-name-${lang}`}>{ref.name} · {ref.sec} s</span>
+                  <audio key={`${lang}-${refKey}`} controls preload="none" src={`/api/voice/reference?lang=${lang}&v=${refKey}`} className="h-8" />
+                </>
+              ) : (
+                <span className="text-amber-800">No {label} reference yet.</span>
+              )}
+              <label className="btn-secondary inline-block cursor-pointer">
+                {busy === lang ? "Uploading…" : ref ? "Replace recording" : "Upload recording"}
+                <input type="file" accept=".wav,.mp3,.m4a,.aac,.flac,audio/*" className="hidden" disabled={!!busy}
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(lang, f); }} data-testid={`voice-reference-input-${lang}`} />
+              </label>
+            </div>
+          );
+        })}
       </div>
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <label className="space-y-1">
@@ -102,3 +114,4 @@ export function VoiceSettings() {
 // Date       : 2026-12-23
 // Reason     : Phase 4a R2: voice reference upload and voice style in Settings.
 // Impact     : New component, shown at the end of the Settings page; calls /api/voice and /api/voice/reference.
+//              004 R8: two reference slots, English and Spanish, each uploaded and played on its own (?lang=).

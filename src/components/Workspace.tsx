@@ -15,28 +15,38 @@ type StepState = {
 };
 type Project = { id: string; title: string; sourceUrl: string | null; language: string };
 type Steps = Partial<Record<StepKey, StepState>>;
+type Linked = { source: { id: string; title: string } | null; spanish: { id: string; title: string } | null };
 
 /** Steps with their own board: no "Save edits", their data changes through the board. */
 const BOARD_STEPS: StepKey[] = ["assets", "voiceover", "export"];
 
 export function Workspace() {
-  const { id } = useParams<{ id: string }>();
+  // Cache Components keep this page mounted (hidden) after leaving it, and the hidden page sees no route params:
+  // keep the last project id so its players do not ask for /api/projects/undefined/... (seen on the Settings page)
+  const params = useParams<{ id?: string }>();
+  const [id, setId] = useState(params.id ?? "");
+  if (params.id && params.id !== id) setId(params.id);
   const router = useRouter();
   const [project, setProject] = useState<Project | null>(null);
   const [steps, setSteps] = useState<Steps>({});
+  const [linked, setLinked] = useState<Linked>({ source: null, spanish: null });
   const [active, setActive] = useState<StepKey>("article");
   const [edits, setEdits] = useState<{ key: string; data: unknown } | null>(null);
-  const [busy, setBusy] = useState<"" | "generate" | "save" | "approve">("");
+  const [busy, setBusy] = useState<"" | "generate" | "save" | "approve" | "translate">("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [retranslating, setRetranslating] = useState<number | null>(null);
   const [started, setStarted] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
+    if (!id) return;
     let cancelled = false;
-    api<{ project: Project; steps: Steps }>(`/api/projects/${id}`)
+    api<{ project: Project; steps: Steps; linked?: Linked }>(`/api/projects/${id}`)
       .then((d) => {
         if (cancelled) return;
         setProject(d.project);
+        setLinked(d.linked ?? { source: null, spanish: null });
         setSteps(d.steps);
         // open the first step that is not approved yet
         const next = ALL_STEPS.find((x) => d.steps[x.key]?.status !== "approved");
@@ -65,17 +75,19 @@ export function Workspace() {
 
   async function act(action: "generate" | "save" | "approve" | "unapprove") {
     setError("");
+    setNotice("");
     setBusy(action === "unapprove" ? "approve" : action);
     if (action === "generate") { setElapsed(0); setStarted(Date.now()); }
     try {
       if (action === "approve" && dirty) {
         await api(`/api/projects/${id}/steps/${active}`, { method: "POST", json: { action: "save", data: draft } });
       }
-      const d = await api<{ steps: Steps }>(`/api/projects/${id}/steps/${active}`, {
+      const d = await api<{ steps: Steps; note?: string }>(`/api/projects/${id}/steps/${active}`, {
         method: "POST",
         json: action === "save" ? { action, data: draft } : { action },
       });
       setSteps(d.steps);
+      if (d.note) setNotice(d.note);
       setEdits(null);
       if (action === "approve") {
         const next = ALL_STEPS[idx + 1];
@@ -88,6 +100,27 @@ export function Workspace() {
       setStarted(null);
     }
   }
+
+  /** R11: a new translation of one section; unsaved edits are saved first so they are not lost. */
+  async function retranslate(index: number) {
+    if (!confirm(`Replace section ${index + 1} with a new translation of the English section? Your changes to this section are lost.`)) return;
+    setError("");
+    setNotice("");
+    setRetranslating(index);
+    setBusy("translate"); // F73: Save and Approve wait, and the editor is read-only, until the new translation is in
+    try {
+      if (dirty) await api(`/api/projects/${id}/steps/script`, { method: "POST", json: { action: "save", data: draft } });
+      const d = await api<{ steps: Steps }>(`/api/projects/${id}/translate`, { method: "POST", json: { action: "retranslate", section: index } });
+      setSteps(d.steps);
+      setEdits(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRetranslating(null);
+      setBusy("");
+    }
+  }
+  const canRetranslate = !!linked.source && active === "script" && current?.status === "draft" && (!busy || busy === "translate");
 
   function onChange(d: unknown) {
     setEdits({ key: editKey, data: d });
@@ -107,12 +140,12 @@ export function Workspace() {
       case "narrative": return <NarrativeEditor {...props} />;
       case "beats": return <BeatsEditor {...props} />;
       case "hooks": return <HooksEditor {...props} />;
-      case "script": return <ScriptEditor {...props} title={project?.title || "script"} />;
+      case "script": return <ScriptEditor {...props} title={project?.title || "script"} retranslate={canRetranslate ? retranslate : undefined} retranslating={retranslating} />;
       case "storyboard": return <StoryboardBoard {...props} />;
       case "assets": case "voiceover": case "export": return null; // own boards, rendered below
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, draft, editKey, project?.title]);
+  }, [active, draft, editKey, project?.title, canRetranslate, retranslating]);
 
   if (!project) return <p className="text-sm text-stone-500">{error || "Loading project…"}</p>;
 
@@ -161,6 +194,8 @@ export function Workspace() {
         <div className="mb-1 text-xs text-stone-500">
           {project.title} · {project.language.toUpperCase()}
           {project.sourceUrl && <> · <a className="underline" href={project.sourceUrl} target="_blank" rel="noreferrer">source</a></>}
+          {linked.source && <> · <a className="underline" href={`/projects/${linked.source.id}`} data-testid="linked-source">Spanish version of “{linked.source.title}”</a></>}
+          {linked.spanish && <> · <a className="underline" href={`/projects/${linked.spanish.id}`} data-testid="linked-spanish">Spanish version</a></>}
         </div>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -201,6 +236,7 @@ export function Workspace() {
           </div>
         )}
         {error && <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+        {notice && <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="step-notice">{notice}</div>}
 
         {!unlocked ? (
           <div className="card text-sm text-stone-600">Approve the previous step to unlock this one.</div>
@@ -209,7 +245,8 @@ export function Workspace() {
         ) : active === "voiceover" ? (
           <VoiceoverBoard projectId={id} data={current?.data as Voiceover | undefined} approved={current?.status === "approved"} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
         ) : active === "export" ? (
-          <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} />
+          <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} language={project.language} linked={linked}
+            translateBlocker={steps.script?.status !== "approved" ? "Approve the script first: the Spanish version is translated from the approved script." : steps.assets?.status !== "approved" ? "Approve the visual assets first: the Spanish version reuses them." : ""} />
         ) : !current ? (
           <div className="card text-sm text-stone-600">
             {busy === "generate"
@@ -217,7 +254,7 @@ export function Workspace() {
               : "Nothing here yet. Click Generate with AI to draft this step."}
           </div>
         ) : (
-          editor
+          <fieldset disabled={retranslating !== null} className="min-w-0">{editor}</fieldset>
         )}
       </section>
     </div>
@@ -234,3 +271,8 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
 // Date       : 2026-12-23
 // Reason     : Phase 4a: the Voiceover board and the DaVinci package step in a Phase 4a group.
 // Impact     : No "Save edits" on board steps; the package step has no Approve (it is exported).
+//              004: keeps the last project id while hidden (fixes /api/projects/undefined/media requests from the Settings page).
+//              Review F68: the package page is told why the Spanish version cannot be made yet; a note after approving is shown.
+//              Review F73: while a section is retranslated the editor is read-only and Save / Approve wait.
+//              004 R11: Retranslate on each section of a Spanish version's draft script (unsaved edits saved first).
+//              004 R10: the header links a Spanish version and its English project; the package page gets the language and links.

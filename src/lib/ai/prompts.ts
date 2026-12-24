@@ -55,4 +55,23 @@ export const SKETCH_PROMPT_RULES = `Also write sketchPrompt: the prompt an image
 Write the brief in the language asked above, but write sketchPrompt in English only (the image model reads English). At most 40 words, comma-separated phrases in this order: the one main subject, what it does, the framing (close-up, medium shot, wide shot), then at most two background elements.
 One main subject only. No colours, no lighting or mood words, no text, letters, signs or logos, no style words (the system adds the sketch style).`;
 
+/**
+ * 004: translating an approved English video into Spanish. Kept in code (not editable in Settings): the section and
+ * item counts it promises are what the Spanish version relies on.
+ */
+export const TRANSLATE_PROMPT = `You translate ONE section of a YouTube documentary from English into Mexican Spanish. The narration is read aloud as a voiceover.
+- Translate every sentence. Do not summarise, drop, merge or add anything. Keep facts, numbers and names exactly.
+- Write natural Mexican Spanish. Where a Mexican expression would lose meaning or words, use neutral Latin American wording instead.
+- Keep it spoken: short sentences, no headings, no stage directions.
+- beatTitle: a short title. onScreenText: at most 8 words, or an empty string when the English one is empty.
+- shotTexts: translate each item in order and return exactly the same number of items; an empty item stays empty.`;
+
+export const TRANSLATE_TITLE_PROMPT = `Translate this YouTube video title from English into Mexican Spanish. Keep it short and natural; where a Mexican expression would lose meaning, use neutral Latin American wording. Answer with the title only.`;
+
 export const LANGUAGE_NAMES: Record<string, string> = { en: "English", es: "Spanish" };
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-24
+// Reason     : 004 Spanish version: prompts for translating a section and the title into Mexican Spanish (Joel's Q4 answer).
+// Impact     : New constants only; the existing step prompts are unchanged.

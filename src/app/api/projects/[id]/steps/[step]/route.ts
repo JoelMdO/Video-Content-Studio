@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { z } from "zod";
-import { getStepHistory, getSteps, runStep, saveStep, setStepStatus } from "@/lib/projects";
+import { getProject, getStepHistory, getSteps, runStep, saveStep, setStepStatus } from "@/lib/projects";
+import { approveSpanishScript } from "@/lib/translate";
 import type { StepKey } from "@/lib/pipeline";
 import type { PipelineAiStep } from "@/lib/settings";
 import { errorResponse } from "../../../../_util";
@@ -32,17 +33,20 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
     if ((step === "voiceover" || step === "export") && (body.action === "generate" || body.action === "save")) {
       throw new Error("The voiceover and the package are changed from their own boards, not here.");
     }
+    let note = "";
     if (body.action === "generate") {
       if (step === "article") throw new Error("The article step is imported, not generated.");
       await runStep(id, step as PipelineAiStep);
     } else if (body.action === "save") {
       saveStep(id, step, body.data, "edit");
     } else if (body.action === "approve") {
-      setStepStatus(id, step, "approved");
+      // R5, R6: a Spanish version's script keeps the English sections and brings in the storyboard and visual assets
+      if (step === "script" && getProject(id)?.sourceProjectId) note = approveSpanishScript(id);
+      else setStepStatus(id, step, "approved");
     } else {
       setStepStatus(id, step, "draft");
     }
-    return Response.json({ steps: getSteps(id) });
+    return Response.json({ steps: getSteps(id), ...(note ? { note } : {}) });
   } catch (e) {
     return errorResponse(e);
   }
@@ -53,3 +57,5 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
 // Date       : 2026-12-23
 // Reason     : Phase 4a: voiceover and export steps (approve and reopen here; their content changes on their own boards).
 // Impact     : StepParam accepts "voiceover" and "export"; generate and save are refused for them.
+//              004 R5, R6: approving a Spanish version's script goes through approveSpanishScript (one transaction); a note
+//              comes back when the English on-screen texts were kept.
