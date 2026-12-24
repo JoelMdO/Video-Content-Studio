@@ -182,6 +182,10 @@
     {
       "at": "2026-12-24",
       "what": "T1-T2 implemented with tests; all checks green. Also fixed a stale README line (Generate all does not need ComfyUI)."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Reviewer: changes requested, F77-F85 (3 major). All fixed; checks green. PR marked ready."
     }
   ],
   "implementation": {
@@ -196,8 +200,112 @@
     "checks": {
       "typecheck": "pass",
       "lint": "pass",
-      "vitest": "89 passed",
-      "playwright": "4 passed"
+      "vitest": "87 passed",
+      "playwright": "4 passed; assets journey passed twice more with --repeat-each=2"
     }
-  }
+  },
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-24",
+    "verdict": "changes requested (no blockers, no plan drift)",
+    "findings": [
+      {
+        "id": "F77",
+        "severity": "major",
+        "summary": "Leaving the step during the pre-run save still started a run nobody could stop",
+        "status": "fixed",
+        "fix_applied": "useGenerateAll.start() does nothing once the board has unmounted (unmountedRef, reset on mount)."
+      },
+      {
+        "id": "F78",
+        "severity": "major",
+        "summary": "A press on the disabled bar could clear busy during a single sketch",
+        "status": "fixed",
+        "fix_applied": "bulkPressed returns when the bar is disabled; saveOpenEdits only clears busy when it is still 'save:all'."
+      },
+      {
+        "id": "F79",
+        "severity": "major",
+        "summary": "R3 and R6 had no test",
+        "status": "fixed",
+        "fix_applied": "e2e steps for R3 (progress text with shot code, locked brief and prompt boxes) and R6 (disabled while ComfyUI is not ready via a stubbed status, and while the run makes Generate all busy)."
+      },
+      {
+        "id": "F80",
+        "severity": "minor",
+        "summary": "R4/R5 tests repeated existing runner tests",
+        "status": "fixed",
+        "fix_applied": "Duplicate runner tests removed (covered by useGenerateAll.test.ts); e2e now presses a card's Stop mid-run and checks the run ends at 1 of N."
+      },
+      {
+        "id": "F81",
+        "severity": "minor",
+        "summary": "A shot that got a final during the run was still sketched",
+        "status": "fixed",
+        "fix_applied": "drawOne skips a shot that got a sketch, final or clip after the run started."
+      },
+      {
+        "id": "F82",
+        "severity": "minor",
+        "summary": "Edits typed during the pre-run save were thrown away",
+        "status": "fixed",
+        "fix_applied": "After the pre-run save only the saved, unchanged edits are dropped; edits typed during the save are kept."
+      },
+      {
+        "id": "F83",
+        "severity": "minor",
+        "summary": "The blur-save skip flag could stay on after pointercancel",
+        "status": "fixed",
+        "fix_applied": "pointercancel ends the press like pointerup; both listeners are removed after either fires."
+      },
+      {
+        "id": "F84",
+        "severity": "nit",
+        "summary": "R7 browser check could not show which prompt the sketch used",
+        "status": "fixed",
+        "fix_applied": "Integration test checks each drawn sketch's stored prompt is the saved prompt; e2e checks the edited prompt was saved."
+      },
+      {
+        "id": "F85",
+        "severity": "nit",
+        "summary": "005 browser checks not named after requirements",
+        "status": "fixed",
+        "fix_applied": "005 browser checks are test.step blocks named after R1-R7."
+      }
+    ]
+  },
+  "review_security_checks": [
+    {
+      "area": "Who can do it",
+      "result": "ok"
+    },
+    {
+      "area": "Input",
+      "result": "ok"
+    },
+    {
+      "area": "Secrets",
+      "result": "ok"
+    },
+    {
+      "area": "Data",
+      "result": "ok"
+    },
+    {
+      "area": "Limits",
+      "result": "issue, fixed by F77 and F78"
+    },
+    {
+      "area": "Dependencies",
+      "result": "ok"
+    },
+    {
+      "area": "Plan vs build",
+      "result": "ok"
+    },
+    {
+      "area": "Tests",
+      "result": "issue, fixed by F79 and F80"
+    }
+  ]
 }

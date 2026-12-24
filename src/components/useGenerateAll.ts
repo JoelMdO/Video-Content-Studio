@@ -84,15 +84,21 @@ export function useGenerateAll(generate: (code: string, signal: AbortSignal) => 
   const [state, setState] = useState<GenerateAllState>(IDLE);
   const stopRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const unmountedRef = useRef(false);
 
   // leaving the Assets step unmounts the board: stop the run and cancel the shot in progress
-  useEffect(() => () => {
-    stopRef.current = true;
-    abortRef.current?.abort();
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      stopRef.current = true;
+      abortRef.current?.abort();
+    };
   }, []);
 
   const start = useCallback(async (codes: string[]) => {
-    if (codes.length === 0) return;
+    // a start that arrives after the board closed (it awaited a save first) must not run with no Stop on screen
+    if (codes.length === 0 || unmountedRef.current) return;
     stopRef.current = false;
     setState({ ...IDLE, running: true, total: codes.length });
     console.log("[%s] start shots=%d", logTag, codes.length);
@@ -132,5 +138,6 @@ export function useGenerateAll(generate: (code: string, signal: AbortSignal) => 
 //              Review F36: generateActionFor picks "prompt" for a shot that already has a brief.
 //              005 Draw remaining sketches: shotsToDraw / shotsMissingPrompt pick the shots; the hook takes a log tag so the
 //              same runner draws sketches (one at a time, Stop, stop after 2 failures in a row).
+//              Review F77: start() does nothing once the board has unmounted.
 // Impact     : Client hook and loop (runGenerateAll); calls the "generate", "prompt" or "sketch" action of
 //              POST /api/projects/[id]/assets with an AbortSignal. Default tag keeps Generate all unchanged.

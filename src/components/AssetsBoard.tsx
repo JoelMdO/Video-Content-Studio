@@ -133,6 +133,9 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const all = useGenerateAll(generateOne, markShot);
 
   const drawOne = useCallback(async (code: string, signal: AbortSignal) => {
+    // the list was made at start: a shot that got a sketch, final or clip since then (drop folder) is left alone
+    const now = shotsRef.current?.find((s) => s.code === code);
+    if (now && (now.sketchId || now.finalId || now.renderId)) return;
     try {
       apply(await api<View>(`/api/projects/${projectId}/assets`, { method: "POST", json: { action: "sketch", code }, signal }));
     } catch (e) {
@@ -143,6 +146,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const markDraw = useCallback((code: string) => setBusy(code ? `sketch:${code}` : ""), []);
   const draw = useGenerateAll(drawOne, markDraw, "drawAll");
   const bulkRunning = all.state.running || draw.state.running;
+  const drawDisabled = !!busy || !!view?.approved || !comfyReady;
 
   /** Saves every open brief and prompt edit in one request; returns the saved shots, or null when the save failed. */
   async function saveOpenEdits(): Promise<AssetShot[] | null> {
@@ -155,16 +159,19 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
     });
     if (!edits.length) return shots;
     setBusy("save:all");
+    // drop only what was saved and not typed over while the save ran
+    const keep = <T extends Record<string, string>>(open: T, field: "brief" | "sketchPrompt") => Object.fromEntries(
+      Object.entries(open).filter(([k, v]) => edits.find((e) => e.code === k)?.[field] !== v)) as T;
     try {
       const d = await post({ action: "save", edits });
-      setBriefs({});
-      setPrompts({});
+      setBriefs((b) => keep(b, "brief"));
+      setPrompts((p) => keep(p, "sketchPrompt"));
       return (d.steps.assets?.data as Assets | undefined)?.shots ?? shots;
     } catch (e) {
       setError((e as Error).message);
       return null;
     } finally {
-      setBusy("");
+      setBusy((b) => (b === "save:all" ? "" : b)); // never clear another action's busy
     }
   }
 
@@ -178,12 +185,19 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 
   /** Draw remaining sketches pressed: boxes skip their blur-save. If the press ends without a click, save the edits here. */
   function bulkPressed() {
+    if (drawDisabled) return; // pointer events reach a disabled button: do nothing then
     bulkPending.current = true;
-    window.addEventListener("pointerup", () => setTimeout(() => {
-      if (!bulkPending.current) return; // the click ran drawRemaining
-      bulkPending.current = false;
-      saveOpenEdits();
-    }, 0), { once: true });
+    const end = () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      setTimeout(() => {
+        if (!bulkPending.current) return; // the click ran drawRemaining
+        bulkPending.current = false;
+        saveOpenEdits();
+      }, 0);
+    };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   }
 
   async function upload(code: string, file: File) {
@@ -276,7 +290,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
       <GenerateAllBar
         todo={shotsToDraw(data.shots.map((s) => (prompts[s.code] !== undefined ? { ...s, sketchPrompt: prompts[s.code] } : s)))}
         state={draw.state}
-        disabled={!!busy || !!view?.approved || !comfyReady}
+        disabled={drawDisabled}
         onPointerDown={bulkPressed}
         onStart={() => { drawRemaining(); }}
         onStop={draw.stop}
@@ -464,5 +478,8 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 //              005 (2026-12-24): "Draw remaining sketches" bar under Generate all: saves open edits, then draws every shot with a
 //              prompt and no sketch/final/clip, one at a time through the same runner; boxes lock during either run; a card's
 //              Cancel becomes Stop (the whole run) while it runs.
+//              Review F77-F83: no run starts after the board closed; a press on the disabled button does nothing and a save
+//              never clears another action's busy; a shot linked during the run is skipped; edits typed during the pre-run
+//              save are kept; pointercancel also ends the press.
 // Impact     : Generate and Generate all draft brief + sketch prompt only (no ComfyUI needed). Draw sketch saves an unsaved prompt
 //              edit, then calls the "sketch" action; it is disabled until ComfyUI runs with the model (always ready when images are mocked).

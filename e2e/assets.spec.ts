@@ -72,21 +72,64 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   await expect(bar.getByRole("button", { name: "Every shot has a brief and sketch prompt" })).toBeDisabled();
   await expect(count).toHaveText(String(total));
 
-  // 005 Draw remaining sketches: a shot without a prompt is skipped and named; an unsaved prompt edit is saved and drawn from
+  // 005 Draw remaining sketches
   const drawBar = page.getByTestId("draw-all");
   const drawButton = drawBar.getByRole("button", { name: /^Draw remaining sketches \(\d+\)$/ });
-  const n = Number((await drawButton.textContent())!.match(/\((\d+)\)/)![1]);
-  expect(n).toBeGreaterThanOrEqual(2);
-  await page.getByTestId("slot-S02-01").getByLabel("Sketch prompt S02-01").fill("");
-  await expect(page.getByTestId("draw-all-skipped")).toContainText("S02-01");
-  await page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02").fill("a pilot's gloved hand on the throttle, close-up");
-  await drawBar.getByRole("button", { name: `Draw remaining sketches (${n - 1})` }).click();
-  await expect(page.getByTestId("draw-all-summary")).toContainText(`Done: ${n - 1} of ${n - 1} shots drawn`, { timeout: 60_000 });
-  await expect(drawBar.getByRole("button", { name: "No sketch left to draw" })).toBeDisabled();
-  await expect(page.getByTestId("slot-S01-02")).toContainText("Sketch only");
-  await expect(page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02")).toHaveValue("a pilot's gloved hand on the throttle, close-up");
-  await expect(page.getByTestId("slot-S02-01")).toContainText("Empty");
-  await expect(count).toHaveText(String(total)); // a sketch is not a final visual
+  const drawCount = async () => Number((await drawButton.textContent())!.match(/\((\d+)\)/)![1]);
+  const n = await drawCount();
+  expect(n).toBeGreaterThanOrEqual(3);
+
+  await test.step("005 R6: disabled while ComfyUI is not ready", async () => {
+    const notReady = {
+      mocked: false, url: "http://127.0.0.1:8188", local: true, running: false, installDir: "/none", installFound: false,
+      checkpoint: "x", modelFound: null, startedByApp: false, starting: false, exited: null, logPath: "/none",
+    };
+    await page.route("**/api/comfy", (r) => (r.request().method() === "GET" ? r.fulfill({ json: notReady }) : r.continue()));
+    await page.reload();
+    await expect(drawButton).toBeDisabled();
+    await expect(drawBar).toContainText("Start ComfyUI above to draw.");
+    await page.unroute("**/api/comfy");
+    await page.reload();
+    await expect(drawButton).toBeEnabled();
+  });
+
+  await test.step("005 R2 + R7: a shot without a prompt is skipped and named; an unsaved prompt edit is saved first", async () => {
+    await page.getByTestId("slot-S02-01").getByLabel("Sketch prompt S02-01").fill("");
+    await expect(page.getByTestId("draw-all-skipped")).toContainText("S02-01");
+    await page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02").fill("a pilot's gloved hand on the throttle, close-up");
+    await expect(drawBar.getByRole("button", { name: `Draw remaining sketches (${n - 1})` })).toBeEnabled();
+  });
+
+  await test.step("005 R1 + R3 + R4 + R6: progress, locked boxes, Generate all disabled; a card's Stop ends the run", async () => {
+    // slow each sketch down so the run can be watched and stopped
+    await page.route("**/api/projects/*/assets", async (r) => {
+      if (r.request().postDataJSON()?.action === "sketch") await new Promise((res) => setTimeout(res, 1500));
+      await r.continue().catch(() => {}); // the request was aborted by Stop
+    });
+    await drawBar.getByRole("button", { name: `Draw remaining sketches (${n - 1})` }).click();
+    const progress = page.getByTestId("draw-all-progress");
+    await expect(progress).toContainText(`Drawing 1 of ${n - 1} · S01-02`);
+    await expect(page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02")).toBeDisabled();
+    await expect(page.getByTestId("slot-S02-02").getByLabel("Brief S02-02")).toBeDisabled();
+    await expect(bar.getByRole("button", { name: /Generate all/ })).toBeDisabled();
+    await expect(progress).toContainText(`Drawing 2 of ${n - 1}`);
+    const current = (await progress.locator("span.font-mono").textContent())!;
+    await page.getByTestId(`slot-${current}`).getByRole("button", { name: "Stop" }).click();
+    await expect(page.getByTestId("draw-all-summary")).toContainText(`(stopped at 1 of ${n - 1})`);
+    await page.unroute("**/api/projects/*/assets");
+  });
+
+  await test.step("005 R1: drawing the rest; nothing is redrawn and a sketch is not a final visual", async () => {
+    const m = await drawCount();
+    expect(m).toBeLessThan(n - 1);
+    await drawButton.click();
+    await expect(page.getByTestId("draw-all-summary")).toContainText(`Done: ${m} of ${m} shots drawn`, { timeout: 60_000 });
+    await expect(drawBar.getByRole("button", { name: "No sketch left to draw" })).toBeDisabled();
+    await expect(page.getByTestId("slot-S01-02")).toContainText("Sketch only");
+    await expect(page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02")).toHaveValue("a pilot's gloved hand on the throttle, close-up");
+    await expect(page.getByTestId("slot-S02-01")).toContainText("Empty");
+    await expect(count).toHaveText(String(total));
+  });
 
   // Joel copies files into the drop folder shown on the board; one matches a shot, one does not
   const drop = (await page.getByTestId("drop-path").textContent())!;
