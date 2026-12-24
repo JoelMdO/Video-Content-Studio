@@ -1,7 +1,7 @@
 import { generateText, Output } from "ai";
 import type { z } from "zod";
 import { getModel } from "./router";
-import { DEFAULT_PROMPTS, LANGUAGE_NAMES, SKETCH_PROMPT_RULES } from "./prompts";
+import { DEFAULT_PROMPTS, LANGUAGE_NAMES, SKETCH_PROMPT_RULES, TRANSLATE_PROMPT, TRANSLATE_TITLE_PROMPT } from "./prompts";
 import type { ModelChoice, AiStep } from "../settings";
 import {
   BeatsSchema, HooksSchema, NarrativeSchema, ScriptSectionSchema, ShotSchema,
@@ -40,7 +40,7 @@ function beatsBlock(b: Beats) {
   return `<beats>\n${b.beats.map((x, i) => `${i + 1}. ${x.title} [${x.purpose}, ${x.emotion}]: ${x.summary}`).join("\n")}\n</beats>`;
 }
 
-async function structured<S extends z.ZodType>(choice: ModelChoice, schema: S, system: string, prompt: string, step: AiStep) {
+async function structured<S extends z.ZodType>(choice: ModelChoice, schema: S, system: string, prompt: string, step: AiStep | "translate" | "translate-title") {
   if (choice.provider === "mock") return schema.parse(mockOutput(step, prompt)) as z.infer<S>;
   if (choice.provider === "ollama") return ollamaStructured(choice.model, schema, system, prompt);
   const { output } = await generateText({
@@ -219,6 +219,43 @@ export async function generateBrief(choice: ModelChoice, ctx: Pick<Ctx, "languag
   return { data: { brief, sketchPrompt }, prompt: system, model: label(choice) };
 }
 
+export type TranslateSectionInput = { beatTitle: string; narration: string; onScreenText: string; shotTexts: string[] };
+export type TranslatedSection = TranslateSectionInput;
+const TranslateGen = zod.object({ beatTitle: zod.string(), narration: zod.string(), onScreenText: zod.string(), shotTexts: zod.array(zod.string()) });
+
+/**
+ * 004 R2, R4: one call per section (small local models stay focused). A section whose narration comes back empty fails the
+ * whole translation; shot texts that come back in another count keep their English text (the shot itself is unchanged).
+ */
+export async function translateVideo(
+  choice: ModelChoice,
+  input: { title: string; sections: TranslateSectionInput[] },
+): Promise<GenResult<{ title: string; sections: TranslatedSection[]; keptEnglish: number }>> {
+  const sections: TranslatedSection[] = [];
+  let keptEnglish = 0;
+  for (const [i, src] of input.sections.entries()) {
+    const prompt = `Section ${i + 1} of ${input.sections.length}.\n<source>${JSON.stringify(src)}</source>`;
+    const out = await structured(choice, TranslateGen, TRANSLATE_PROMPT, prompt, "translate").catch((e) => {
+      throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) failed to translate section ${i + 1}: ${e instanceof Error ? e.message : String(e)}`);
+    });
+    const narration = out.narration.trim();
+    if (!narration) throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) returned no translation for section ${i + 1} "${src.beatTitle}". Try again.`);
+    const sameCount = out.shotTexts.length === src.shotTexts.length;
+    if (!sameCount) keptEnglish += src.shotTexts.filter(Boolean).length;
+    sections.push({
+      beatTitle: (out.beatTitle.trim() || src.beatTitle).slice(0, 200),
+      narration,
+      onScreenText: src.onScreenText ? out.onScreenText.trim().slice(0, 200) : "",
+      shotTexts: src.shotTexts.map((t, k) => (!t ? "" : sameCount ? (out.shotTexts[k].trim() || t).slice(0, 200) : t)),
+    });
+  }
+  const t = await structured(choice, zod.object({ title: zod.string() }), TRANSLATE_TITLE_PROMPT, `<title>${input.title}</title>`, "translate-title")
+    .catch(() => ({ title: "" })); // a title is easy to fix by hand: never fail the whole translation for it
+  const title = (t.title.trim().replace(/^["']|["']$/g, "") || `${input.title} (ES)`).slice(0, 300);
+  console.log("[translateVideo] %d sections translated, %d shot texts kept in English", sections.length, keptEnglish);
+  return { data: { title, sections, keptEnglish }, prompt: TRANSLATE_PROMPT, model: label(choice) };
+}
+
 function label(c: ModelChoice) {
   return `${c.provider}:${c.model}`;
 }
@@ -228,3 +265,4 @@ function label(c: ModelChoice) {
 // Date       : 2026-12-23
 // Reason     : (Review F42: sketchPrompt required in the schema; brief language vs English prompt made explicit.) generateBrief also drafts the shot's sketch prompt (short, English, one subject, no colour or text).
 // Impact     : Returns { brief, sketchPrompt } instead of a string; callers in src/lib/assets/index.ts updated.
+//              004: translateVideo translates an approved script (sections, shot on-screen texts, title) into Mexican Spanish.

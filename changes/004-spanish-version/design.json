@@ -258,7 +258,7 @@
         "R8"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T2",
@@ -268,7 +268,7 @@
         "R4"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T3",
@@ -280,7 +280,7 @@
         "R4"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T4",
@@ -290,7 +290,7 @@
         "R6"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T5",
@@ -300,7 +300,7 @@
         "R9"
       ],
       "group": 2,
-      "done": false
+      "done": true
     },
     {
       "id": "T6",
@@ -309,7 +309,7 @@
         "R10"
       ],
       "group": 3,
-      "done": false
+      "done": true
     }
   ],
   "test_plan": {
@@ -357,10 +357,10 @@
     }
   ],
   "approval": {
-    "status": "pending",
-    "by": null,
-    "at": null,
-    "notes": null
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-24",
+    "notes": "Approved with the Q1-Q4 answers recorded in open_questions."
   },
   "timeline": [
     {
@@ -370,6 +370,40 @@
     {
       "at": "2026-12-24",
       "what": "Joel answered Q1-Q4; brief updated (button on the DaVinci page only, reference override per project, translated title, Mexican Spanish with neutral fallback). Waiting for approval."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved the brief ('approved, go ahead'). Implementation starts."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "T1-T6 implemented with tests; all checks green. Sent to the reviewer."
     }
-  ]
+  ],
+  "implementation": {
+    "files": [
+      "src/lib/translate.ts (new)",
+      "src/app/api/projects/[id]/translate/route.ts (new)",
+      "src/lib/ai/generate.ts, prompts.ts, mock.ts",
+      "src/lib/voice/settings.ts, tts.ts, voiceover.ts",
+      "src/app/api/voice/reference/route.ts",
+      "src/app/api/projects/[id]/route.ts, steps/[step]/route.ts, voiceover/route.ts",
+      "src/lib/db/schema.ts, index.ts",
+      "src/lib/pipeline.ts (voiceover.referenceLang)",
+      "src/components/ExportPanel.tsx, Workspace.tsx, VoiceSettings.tsx, VoiceoverBoard.tsx",
+      "tests/spanish.int.test.ts (new), tests/voiceover.int.test.ts",
+      "e2e/spanish.spec.ts (new), e2e/fixtures.ts (new), e2e/postproduction.spec.ts",
+      "README.md"
+    ],
+    "notes": [
+      "Translation is one AI call per section, so the section count always matches; R4 is tested as a failed translation (unreachable model) leaving no project.",
+      "Workspace keeps its last project id while Cache Components keep the page hidden: fixes the /api/projects/undefined/media requests Joel's log showed on the Settings page."
+    ],
+    "checks": {
+      "vitest": "12 files, 95 tests passed",
+      "lint": "clean",
+      "tsc": "clean",
+      "playwright": "5 passed (clean copy)"
+    }
+  }
 }

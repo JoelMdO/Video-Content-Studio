@@ -8,6 +8,7 @@ import { VoiceEnginePanel } from "./VoiceEnginePanel";
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
 type Props = { projectId: string; data?: Voiceover; approved: boolean; stale?: boolean; onSteps: (s: StepsMap) => void };
 
+const LANG = { en: "English", es: "Spanish" } as const;
 const secs = (n?: number) => (n === undefined ? "" : `${n.toFixed(1)} s`);
 
 /** Sections whose voiceover still needs takes. */
@@ -20,7 +21,7 @@ export function VoiceoverBoard({ projectId, data, approved, stale, onSteps }: Pr
   const [busy, setBusy] = useState(""); // "start", "<action>:<section>[:<sentence>]"
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
-  const [hasReference, setHasReference] = useState(true);
+  const [reference, setReference] = useState<{ wanted: "en" | "es"; using: "en" | "es" | null; fallback: boolean } | null>(null);
   const [all, setAll] = useState<{ running: boolean; done: number; total: number; failed: string[]; stopping: boolean } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const stopRef = useRef(false);
@@ -29,12 +30,13 @@ export function VoiceoverBoard({ projectId, data, approved, stale, onSteps }: Pr
   useEffect(() => () => { stopRef.current = true; abortRef.current?.abort(); }, []); // leaving the step cancels the take in progress
 
   useEffect(() => {
-    api<{ voice: { referenceName?: string } }>("/api/voice").then((d) => setHasReference(!!d.voice.referenceName), () => {});
-  }, []);
+    api<{ reference: NonNullable<typeof reference> }>(`/api/projects/${projectId}/voiceover`).then((d) => setReference(d.reference), () => {});
+  }, [projectId]);
 
   const post = useCallback(async (json: unknown, signal?: AbortSignal) => {
-    const d = await api<{ steps: StepsMap }>(`/api/projects/${projectId}/voiceover`, { method: "POST", json, signal });
+    const d = await api<{ steps: StepsMap; reference?: NonNullable<typeof reference> }>(`/api/projects/${projectId}/voiceover`, { method: "POST", json, signal });
     onStepsRef.current(d.steps);
+    if (d.reference) setReference(d.reference);
   }, [projectId]);
 
   /** After a failure some takes may have been saved: reload the real state. */
@@ -123,9 +125,27 @@ export function VoiceoverBoard({ projectId, data, approved, stale, onSteps }: Pr
   return (
     <div className="space-y-4">
       {engine}
-      {!hasReference && (
+      {reference && !reference.using && (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           No voice reference yet. Upload a 15 to 30 second recording of yourself in <a className="underline" href="/settings">Settings</a> before making takes.
+        </div>
+      )}
+      {reference && (
+        <div className="card flex flex-wrap items-center gap-3 !p-3 text-sm" data-testid="voiceover-reference">
+          <label className="flex items-center gap-2">
+            <span>Voice reference</span>
+            <select className="field !w-auto" value={reference.wanted} disabled={locked}
+              onChange={(e) => run("reference", { action: "reference", lang: e.target.value })} data-testid="voiceover-reference-lang">
+              <option value="es">Spanish</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          {reference.fallback && reference.using && (
+            <span className="text-amber-800" data-testid="voiceover-reference-fallback">
+              No {LANG[reference.wanted]} reference saved: takes use your {LANG[reference.using]} one, so the accent may be {LANG[reference.using]}. Add one in <a className="underline" href="/settings">Settings</a>.
+            </span>
+          )}
+          <span className="text-xs text-stone-500">Takes already made keep their voice; redo them to use the new reference.</span>
         </div>
       )}
       {stale && (
@@ -236,3 +256,4 @@ function SectionCard({ projectId, section: s, busy, locked, ready, onGenerate, o
 // Date       : 2026-12-23
 // Reason     : Phase 4a R3-R6: the Voiceover board (takes, re-takes, uploads, playback, generate all with Stop).
 // Impact     : New component; calls POST /api/projects/[id]/voiceover and its upload route.
+//              004 R7: a Voice reference picker (Spanish / English) with a note when the chosen language has no reference.

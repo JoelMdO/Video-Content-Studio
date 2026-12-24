@@ -52,8 +52,17 @@ function create() {
       value TEXT NOT NULL
     );
   `);
+  // 004: a Spanish version points at the project it was made from (added to databases made before it)
+  const cols = sqlite.prepare("PRAGMA table_info(projects)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "source_project_id")) sqlite.exec("ALTER TABLE projects ADD COLUMN source_project_id TEXT");
   return drizzle(sqlite, { schema });
 }
 
 export const db = globalForDb.__studioDb ?? (globalForDb.__studioDb = create());
 export { schema };
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-24
+// Reason     : 004 Spanish version: projects.source_project_id links a Spanish version to its English project.
+// Impact     : The column is added once to an existing database (nullable, existing projects get null).

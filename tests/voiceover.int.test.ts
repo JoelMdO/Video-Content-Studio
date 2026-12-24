@@ -208,7 +208,7 @@ describe("voice engine errors (R2, R7)", () => {
     expect(short.json.error).toContain("5 to 60 seconds");
     const ok = await setRef(fixture("me.wav", 6));
     expect(ok.status, ok.json.error).toBe(200);
-    expect(ok.json.voice).toMatchObject({ referenceName: "me.wav", referenceSec: 6 });
+    expect(ok.json.voice.references.en).toEqual({ name: "me.wav", sec: 6 });
     const long = await setRef(fixture("long.wav", 61));
     expect(long.status).toBe(400);
     expect(long.json.error).toContain("is 61.0 s");
@@ -267,7 +267,7 @@ describe("voice engine errors (R2, R7)", () => {
       expect(after.sentences[1].takeId).toBeUndefined();
       expect(after.audioId).toBeUndefined();
       expect(seen[0].body).toMatchObject({ text: section.sentences[0].text, language: "en", watermark: true });
-      expect(seen[0].body!.reference).toMatch(/voice\/reference\.wav$/);
+      expect(seen[0].body!.reference).toMatch(/voice\/reference-en\.wav$/);
     } finally {
       await new Promise((r) => engine.close(r));
     }
@@ -281,7 +281,7 @@ describe("voice engine errors (R2, R7)", () => {
   it("R2: real takes are refused without a voice reference (never the engine's default voice)", async () => {
     const id = await projectWithApprovedAssets();
     await voiceover(id, { action: "start" });
-    fs.rmSync(path.join(process.env.DATA_DIR!, "voice", "reference.wav"), { force: true });
+    for (const f of ["reference.wav", "reference-en.wav", "reference-es.wav"]) fs.rmSync(path.join(process.env.DATA_DIR!, "voice", f), { force: true });
     process.env.AI_PROVIDER = "ollama";
     process.env.VOICE_ENGINE_URL = "http://127.0.0.1:9";
     const r = await voiceover(id, { action: "generate", section: 0 });

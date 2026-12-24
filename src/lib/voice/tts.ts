@@ -1,8 +1,7 @@
-import fs from "node:fs";
 import { wordCount } from "../pipeline";
 import { silentWav } from "./audio";
 import { voiceEngineUrl, voiceIsMocked } from "./engine";
-import { getVoiceSettings, referencePath } from "./settings";
+import { getVoiceSettings, pickReference, type ReferenceLang } from "./settings";
 
 const TAKE_TIMEOUT_MS = 3 * 60_000;
 export const MOCK_WORDS_PER_SEC = 2.5; // 150 words per minute
@@ -13,15 +12,17 @@ export type Take = { data: Buffer; durationSec: number; model: string };
  * One take of one sentence in Joel's cloned voice (only the local engine URL is called).
  * A silent take whose length follows the word count when AI_PROVIDER=mock.
  */
-export async function speak(text: string, language: string, signal?: AbortSignal): Promise<Take> {
+export async function speak(text: string, language: string, signal?: AbortSignal, referenceLang?: ReferenceLang): Promise<Take> {
   if (voiceIsMocked()) {
     const durationSec = Math.max(0.6, wordCount(text) / MOCK_WORDS_PER_SEC);
     return { data: silentWav(durationSec), durationSec, model: "mock" };
   }
   const base = voiceEngineUrl();
   const v = getVoiceSettings();
-  if (!fs.existsSync(referencePath())) throw new Error("Add your voice reference in Settings first: takes are spoken in your cloned voice.");
-  const reference = referencePath();
+  // R7: the reference chosen for the voiceover (its own language by default), else the other language's
+  const picked = pickReference(referenceLang ?? (language === "es" ? "es" : "en"));
+  if (!picked) throw new Error("Add your voice reference in Settings first: takes are spoken in your cloned voice.");
+  const reference = picked.file;
   let res: Response;
   try {
     res = await fetch(`${base}/tts`, {
@@ -52,3 +53,4 @@ export async function speak(text: string, language: string, signal?: AbortSignal
 // Reason     : Phase 4a R3/R7: a take per sentence from the voice engine, with errors that name it.
 // Impact     : New module; mock takes are silent WAVs so tests need no engine. Refused without a voice reference
 //              (never the engine's default voice).
+//              004 R7: the reference is picked per language (referenceLang, else the take's language), falling back to the other one.

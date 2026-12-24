@@ -1,16 +1,43 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api } from "./api";
 import type { Exports, StepKey } from "@/lib/pipeline";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
-type Props = { projectId: string; data?: Exports; onSteps: (s: StepsMap) => void };
+type Linked = { source: { id: string; title: string } | null; spanish: { id: string; title: string } | null };
+type Props = { projectId: string; data?: Exports; onSteps: (s: StepsMap) => void; language: string; linked: Linked };
 
 /** R10: exports the DaVinci Resolve package and shows the newest one in Finder. */
-export function ExportPanel({ projectId, data, onSteps }: Props) {
-  const [busy, setBusy] = useState<"" | "export" | "reveal">("");
+export function ExportPanel({ projectId, data, onSteps, language, linked }: Props) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<"" | "export" | "reveal" | "translate">("");
   const [error, setError] = useState("");
+  const [started, setStarted] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
   const last = data?.exports.at(-1);
+  const canTranslate = language === "en" && !linked.source;
+
+  useEffect(() => {
+    if (busy !== "translate") return;
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [busy, started]);
+
+  /** 004 R2, R3: makes the Spanish version (or opens the one there is) and goes to it. */
+  async function makeSpanish() {
+    setError("");
+    setBusy("translate");
+    setStarted(Date.now());
+    setElapsed(0);
+    try {
+      const d = await api<{ projectId: string }>(`/api/projects/${projectId}/translate`, { method: "POST", json: { language: "es" } });
+      router.push(`/projects/${d.projectId}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy("");
+    }
+  }
 
   async function act(action: "export" | "reveal") {
     setError("");
@@ -27,6 +54,25 @@ export function ExportPanel({ projectId, data, onSteps }: Props) {
 
   return (
     <div className="space-y-4">
+      {canTranslate && (
+        <div className="card space-y-2 text-sm" data-testid="spanish-version">
+          <div className="font-medium">Spanish version</div>
+          {linked.spanish ? (
+            <a className="btn-secondary inline-block" href={`/projects/${linked.spanish.id}`} data-testid="spanish-version-open">Open the Spanish version: {linked.spanish.title}</a>
+          ) : (
+            <>
+              <p className="text-stone-600">
+                Translates the approved script into Mexican Spanish as a new project. You check and approve the translation; then the
+                storyboard and every visual are reused, so no image is made again. Its voiceover uses your Spanish voice reference.
+              </p>
+              <button className="btn-secondary" disabled={!!busy} onClick={makeSpanish} data-testid="spanish-version-make">
+                {busy === "translate" ? `Translating… ${elapsed}s` : "Make Spanish version"}
+              </button>
+              {busy === "translate" && <div className="text-xs text-stone-500">One call per section: a local model can take a few minutes.</div>}
+            </>
+          )}
+        </div>
+      )}
       <div className="card space-y-3 text-sm">
         <p>
           The package is a folder with every shot named by its code, one voiceover file per section, the captions (SRT) and a
@@ -63,3 +109,4 @@ export function ExportPanel({ projectId, data, onSteps }: Props) {
 // Date       : 2026-12-23
 // Reason     : Phase 4a R10, R13: the DaVinci package step.
 // Impact     : New component; calls POST /api/projects/[id]/export.
+//              004 R2, R3: a "Make Spanish version" card above the export (English projects only), or a link to the one made.

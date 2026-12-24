@@ -15,15 +15,21 @@ type StepState = {
 };
 type Project = { id: string; title: string; sourceUrl: string | null; language: string };
 type Steps = Partial<Record<StepKey, StepState>>;
+type Linked = { source: { id: string; title: string } | null; spanish: { id: string; title: string } | null };
 
 /** Steps with their own board: no "Save edits", their data changes through the board. */
 const BOARD_STEPS: StepKey[] = ["assets", "voiceover", "export"];
 
 export function Workspace() {
-  const { id } = useParams<{ id: string }>();
+  // Cache Components keep this page mounted (hidden) after leaving it, and the hidden page sees no route params:
+  // keep the last project id so its players do not ask for /api/projects/undefined/... (seen on the Settings page)
+  const params = useParams<{ id?: string }>();
+  const [id, setId] = useState(params.id ?? "");
+  if (params.id && params.id !== id) setId(params.id);
   const router = useRouter();
   const [project, setProject] = useState<Project | null>(null);
   const [steps, setSteps] = useState<Steps>({});
+  const [linked, setLinked] = useState<Linked>({ source: null, spanish: null });
   const [active, setActive] = useState<StepKey>("article");
   const [edits, setEdits] = useState<{ key: string; data: unknown } | null>(null);
   const [busy, setBusy] = useState<"" | "generate" | "save" | "approve">("");
@@ -32,11 +38,13 @@ export function Workspace() {
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
+    if (!id) return;
     let cancelled = false;
-    api<{ project: Project; steps: Steps }>(`/api/projects/${id}`)
+    api<{ project: Project; steps: Steps; linked?: Linked }>(`/api/projects/${id}`)
       .then((d) => {
         if (cancelled) return;
         setProject(d.project);
+        setLinked(d.linked ?? { source: null, spanish: null });
         setSteps(d.steps);
         // open the first step that is not approved yet
         const next = ALL_STEPS.find((x) => d.steps[x.key]?.status !== "approved");
@@ -161,6 +169,8 @@ export function Workspace() {
         <div className="mb-1 text-xs text-stone-500">
           {project.title} · {project.language.toUpperCase()}
           {project.sourceUrl && <> · <a className="underline" href={project.sourceUrl} target="_blank" rel="noreferrer">source</a></>}
+          {linked.source && <> · <a className="underline" href={`/projects/${linked.source.id}`} data-testid="linked-source">Spanish version of “{linked.source.title}”</a></>}
+          {linked.spanish && <> · <a className="underline" href={`/projects/${linked.spanish.id}`} data-testid="linked-spanish">Spanish version</a></>}
         </div>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -209,7 +219,7 @@ export function Workspace() {
         ) : active === "voiceover" ? (
           <VoiceoverBoard projectId={id} data={current?.data as Voiceover | undefined} approved={current?.status === "approved"} stale={current?.stale} onSteps={setSteps as (s: Steps) => void} />
         ) : active === "export" ? (
-          <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} />
+          <ExportPanel projectId={id} data={current?.data as Exports | undefined} onSteps={setSteps as (s: Steps) => void} language={project.language} linked={linked} />
         ) : !current ? (
           <div className="card text-sm text-stone-600">
             {busy === "generate"
@@ -234,3 +244,5 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
 // Date       : 2026-12-23
 // Reason     : Phase 4a: the Voiceover board and the DaVinci package step in a Phase 4a group.
 // Impact     : No "Save edits" on board steps; the package step has no Approve (it is exported).
+//              004: keeps the last project id while hidden (fixes /api/projects/undefined/media requests from the Settings page).
+//              004 R10: the header links a Spanish version and its English project; the package page gets the language and links.

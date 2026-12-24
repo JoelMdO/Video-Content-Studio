@@ -5,6 +5,7 @@ export const projects = sqliteTable("projects", {
   title: text("title").notNull(),
   sourceUrl: text("source_url"),
   language: text("language").notNull().default("en"),
+  sourceProjectId: text("source_project_id"), // set on a Spanish version: the English project it was made from
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
@@ -50,3 +51,9 @@ export const media = sqliteTable("media", {
   prompt: text("prompt"),
   createdAt: integer("created_at").notNull(),
 });
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-24
+// Reason     : 004 Spanish version: projects.sourceProjectId (nullable).
+// Impact     : Added by src/lib/db/index.ts on start; null for every project that is not a Spanish version.

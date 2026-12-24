@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { getStepHistory, getSteps, runStep, saveStep, setStepStatus } from "@/lib/projects";
+import { carryOver, checkSpanishScript } from "@/lib/translate";
 import type { StepKey } from "@/lib/pipeline";
 import type { PipelineAiStep } from "@/lib/settings";
 import { errorResponse } from "../../../../_util";
@@ -38,7 +39,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
     } else if (body.action === "save") {
       saveStep(id, step, body.data, "edit");
     } else if (body.action === "approve") {
+      if (step === "script") checkSpanishScript(id); // R5: a Spanish version keeps the English sections
       setStepStatus(id, step, "approved");
+      if (step === "script") carryOver(id); // R6: the first approval brings in the storyboard and visual assets
     } else {
       setStepStatus(id, step, "draft");
     }
@@ -53,3 +56,4 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/s
 // Date       : 2026-12-23
 // Reason     : Phase 4a: voiceover and export steps (approve and reopen here; their content changes on their own boards).
 // Impact     : StepParam accepts "voiceover" and "export"; generate and save are refused for them.
+//              004 R5, R6: approving a Spanish version's script checks its sections, then carries over the storyboard and assets.

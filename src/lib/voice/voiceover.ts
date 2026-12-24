@@ -4,6 +4,7 @@ import { getProject, getStep, getSteps, requireApprovedAssets, saveStep } from "
 import { MAX_AUDIO_BYTES, getMedia, mediaFolder, newMediaName, resolveMediaPath, storeBuffer, storeExisting, storeStream, validateAudioUpload } from "../assets/media";
 import { durationOf, mixSection, normaliseRecording } from "./audio";
 import { splitSentences } from "./sentences";
+import { pickReference } from "./settings";
 import { speak } from "./tts";
 
 const ref = (index: number) => `VO-${String(index + 1).padStart(2, "0")}`;
@@ -60,7 +61,13 @@ export function startVoiceover(projectId: string) {
       uploadId: old?.uploadId, audioId: old?.uploadId ? old.audioId : undefined, durationSec: old?.uploadId ? old.durationSec : undefined,
     };
   });
-  saveStep(projectId, "voiceover", { gapSec: prev?.data.gapSec ?? 0.3, sections, fitted: {} }, "edit");
+  saveStep(projectId, "voiceover", { gapSec: prev?.data.gapSec ?? 0.3, referenceLang: prev?.data.referenceLang, sections, fitted: {} }, "edit");
+}
+
+/** R7: which language's voice reference the next takes use (Joel may pick English for a Spanish video). Takes already made stay. */
+export function setReferenceLang(projectId: string, lang: "en" | "es") {
+  const { data } = requireDraft(projectId);
+  saveStep(projectId, "voiceover", { ...data, referenceLang: lang }, "edit");
 }
 
 function fileOf(projectId: string, mediaId: string) {
@@ -106,7 +113,7 @@ export async function generateSection(projectId: string, index: number, opts: { 
     for (const [k, sentence] of section.sentences.entries()) {
       if (sentence.takeId && !opts.redo) continue;
       if (opts.signal?.aborted) throw new Error("Stopped: the voiceover was cancelled.");
-      const take = await speak(sentence.text, language, opts.signal);
+      const take = await speak(sentence.text, language, opts.signal, data.referenceLang);
       model = take.model;
       const takeId = storeBuffer({ projectId, role: "voice-take", ref: `${ref(index)}-${String(k + 1).padStart(2, "0")}`, source: "ai", ext: ".wav", model: take.model, prompt: sentence.text }, take.data, "audio/wav", "audio");
       made[k] = { takeId, durationSec: take.durationSec, text: sentence.text };
@@ -124,7 +131,7 @@ export async function retakeSentence(projectId: string, index: number, sentence:
   const { data } = requireDraft(projectId);
   const s = sectionOf(data, index).sentences[sentence];
   if (!s) throw new Error(`Unknown sentence ${sentence + 1} in section ${index + 1}.`);
-  const take = await speak(s.text, getProject(projectId)!.language, signal);
+  const take = await speak(s.text, getProject(projectId)!.language, signal, data.referenceLang);
   const takeId = storeBuffer({ projectId, role: "voice-take", ref: `${ref(index)}-${String(sentence + 1).padStart(2, "0")}`, source: "ai", ext: ".wav", model: take.model, prompt: s.text }, take.data, "audio/wav", "audio");
   updateSection(projectId, index, (sec) => ({
     ...sec,
@@ -159,9 +166,20 @@ export function voiceoverView(projectId: string) {
   return { steps: getSteps(projectId) };
 }
 
+/** R7: the reference the next takes will use, for the board's note. Null when no reference is saved at all. */
+export function referenceInUse(projectId: string) {
+  const project = getProject(projectId);
+  const vo = getStep(projectId, "voiceover");
+  const wanted = vo?.data.referenceLang ?? (project?.language === "es" ? "es" : "en");
+  const picked = pickReference(wanted);
+  return { wanted, using: picked?.lang ?? null, fallback: picked?.fallback ?? false };
+}
+
 // CHANGE LOG
 // Changed by : Claude
 // Date       : 2026-12-23
 // Reason     : Phase 4a voiceover: sentence takes in Joel's cloned voice, re-takes, uploads, section mixes (R3-R5, R7).
 // Impact     : New module. Writes the "voiceover" step and audio media rows; refused until the assets are approved
 //              and while the voiceover is approved.
+//              004 R7: the voiceover keeps referenceLang (setReferenceLang); takes are cloned from that language's reference;
+//              referenceInUse tells the board which reference is used and whether it is a fallback.
