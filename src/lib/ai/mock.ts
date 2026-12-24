@@ -2,9 +2,15 @@ import type { AiStep } from "../settings";
 
 let briefTakes = 0; // each mock brief differs, so tests can tell a new brief from an old one
 
+let motionTakes = 0;
+
 /** Canned outputs so the whole flow can be clicked through without a model (AI_PROVIDER=mock). */
-export function mockOutput(step: AiStep | "translate" | "translate-title", prompt: string): unknown {
+export function mockOutput(step: AiStep | "translate" | "translate-title" | "motion", prompt: string): unknown {
   switch (step) {
+    case "motion": {
+      const m = prompt.match(/Shot (S\d{2}-\d{2})/);
+      return { motionPrompt: `mock motion for shot ${m?.[1] ?? "?"}: the subject turns slowly, the camera drifts forward (take ${++motionTakes})` };
+    }
     case "translate": {
       // the source section travels as JSON in the prompt; "[es]" marks every translated text
       const src = JSON.parse(/<source>([\s\S]*)<\/source>/.exec(prompt)![1]) as { beatTitle: string; narration: string; onScreenText: string; shotTexts: string[] };
@@ -77,6 +83,6 @@ export function mockOutput(step: AiStep | "translate" | "translate-title", promp
 // CHANGE LOG
 // Changed by : Claude
 // Date       : 2026-12-23
-// Reason     : The mock brief also returns a sketch prompt.
+// Reason     : The mock brief also returns a sketch prompt. 007 (2026-12-24): a mock motion prompt (AI motion draft).
 // Impact     : Tests and e2e only.
 //              004: canned translations ("[es] " + the English text) for the Spanish version.

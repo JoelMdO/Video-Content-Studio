@@ -265,7 +265,8 @@
         "R11",
         "R13"
       ],
-      "group": 1
+      "group": 1,
+      "done": true
     },
     {
       "id": "T2",
@@ -275,7 +276,8 @@
         "R7",
         "R9"
       ],
-      "group": 1
+      "group": 1,
+      "done": true
     },
     {
       "id": "T3",
@@ -285,7 +287,8 @@
         "R6",
         "R12"
       ],
-      "group": 2
+      "group": 2,
+      "done": true
     },
     {
       "id": "T4",
@@ -295,7 +298,8 @@
         "R8",
         "R10"
       ],
-      "group": 2
+      "group": 2,
+      "done": true
     },
     {
       "id": "T5",
@@ -305,7 +309,8 @@
         "R3",
         "R12"
       ],
-      "group": 3
+      "group": 3,
+      "done": true
     }
   ],
   "test_plan": {
@@ -372,6 +377,35 @@
     {
       "at": "2026-12-24",
       "what": "Joel approved with the recommendations and is downloading the Wan 2.2 files."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Implementation T1-T5 done; T0 (spike on the real model) waits for Joel's downloads."
     }
-  ]
+  ],
+  "implementation": {
+    "files": [
+      "src/lib/assets/comfy.ts (runJob: all frames + websocket progress; Wan 2.2 workflow, wanMissing, makeWanFrames)",
+      "src/lib/animate/motion-ai.ts (new: frames to ProRes clip with push in, H.264 preview, mock frames)",
+      "src/lib/animate/index.ts (draftMotionPrompt, newSeed, generateMotion, aiMotionStatus, aiJob), rules.ts (AI clip key, readyToGenerate), messages.ts (new)",
+      "src/app/api/projects/[id]/animate/route.ts (draft-motion, seed, generate-motion, ai-status)",
+      "src/lib/ai/generate.ts, prompts.ts, mock.ts (motion prompt draft)",
+      "src/lib/pipeline.ts (motionPrompt, promptEdited, seed, previewId), src/lib/assets/media.ts (role motion-preview), src/remotion/motion.ts (preset 'ai')",
+      "src/components/AnimateBoard.tsx (AI motion controls)",
+      "README.md",
+      "tests/ai-motion.int.test.ts (new), src/remotion/motion.test.ts, e2e/postproduction.spec.ts"
+    ],
+    "notes": [
+      "Workflow follows ComfyUI's Wan 2.2 TI2V 5B template (uni_pc/simple, 20 steps, cfg 5, shift 8) with the GGUF loaders; node names are checked by T0 on Joel's Mac.",
+      "Draft size 832x480, 73 frames at 24 fps until T0 sets them; WAN_WORKFLOW in the clip key marks old clips stale if they change.",
+      "The job waits up to 2 s for ComfyUI's websocket before queueing, so its progress is heard (found by the R9 test).",
+      "Setup on Joel's Mac (Q3): extra_model_paths.yaml points ComfyUI at /Volumes/PSSD/AI-Models/ComfyUI/models; the Wan files moved out of models/checkpoints/; ComfyUI-GGUF cloned and its requirements installed with ComfyUI's Python. README's depth-node pip command corrected (.venv has no pip script)."
+    ],
+    "checks": {
+      "tsc": "pass",
+      "eslint": "pass",
+      "vitest": "129 passed",
+      "playwright": "5 passed"
+    }
+  }
 }

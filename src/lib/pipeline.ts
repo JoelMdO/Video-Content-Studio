@@ -159,6 +159,12 @@ export const AnimateShotSchema = z.object({
   depthFor: z.string().optional(),
   clipId: z.string().optional(),
   clipKey: z.string().optional(),
+  /** 007 AI motion: what should move (English, for the video model), whether Joel edited it, and the take's seed. */
+  motionPrompt: z.string().max(600).default(""),
+  promptEdited: z.boolean().default(false),
+  seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
+  /** 007 R12: the browser preview (H.264) of an AI motion clip. */
+  previewId: z.string().optional(),
 });
 export const AnimateSchema = z.object({
   shots: z.array(AnimateShotSchema).max(1200),
@@ -306,3 +312,4 @@ export function assetsMatchBoard(assets: Assets, board: Storyboard) {
 // Impact     : AssetShotSchema.sketchPrompt defaults to "": existing assets JSON parses unchanged.
 //              StepKey, ALL_STEPS and STEP_SCHEMAS gain "voiceover" and "export" after "assets". Earlier steps unchanged.
 //              006 (2026-12-24): "animate" step between voiceover and export (AnimateSchema: one camera move per still shot).
+//              007 (2026-12-24): AnimateShotSchema gains motionPrompt, promptEdited, seed and previewId (AI motion); old rows parse unchanged.

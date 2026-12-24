@@ -1,7 +1,7 @@
 import { generateText, Output } from "ai";
 import type { z } from "zod";
 import { getModel } from "./router";
-import { DEFAULT_PROMPTS, LANGUAGE_NAMES, SKETCH_PROMPT_RULES, TRANSLATE_PROMPT, TRANSLATE_TITLE_PROMPT } from "./prompts";
+import { DEFAULT_PROMPTS, LANGUAGE_NAMES, MOTION_PROMPT_RULES, SKETCH_PROMPT_RULES, TRANSLATE_PROMPT, TRANSLATE_TITLE_PROMPT } from "./prompts";
 import type { ModelChoice, AiStep } from "../settings";
 import {
   BeatsSchema, HooksSchema, NarrativeSchema, ScriptSectionSchema, ShotSchema,
@@ -40,7 +40,7 @@ function beatsBlock(b: Beats) {
   return `<beats>\n${b.beats.map((x, i) => `${i + 1}. ${x.title} [${x.purpose}, ${x.emotion}]: ${x.summary}`).join("\n")}\n</beats>`;
 }
 
-async function structured<S extends z.ZodType>(choice: ModelChoice, schema: S, system: string, prompt: string, step: AiStep | "translate" | "translate-title") {
+async function structured<S extends z.ZodType>(choice: ModelChoice, schema: S, system: string, prompt: string, step: AiStep | "translate" | "translate-title" | "motion") {
   if (choice.provider === "mock") return schema.parse(mockOutput(step, prompt)) as z.infer<S>;
   if (choice.provider === "ollama") return ollamaStructured(choice.model, schema, system, prompt);
   const { output } = await generateText({
@@ -219,6 +219,19 @@ export async function generateBrief(choice: ModelChoice, ctx: Pick<Ctx, "languag
   return { data: { brief, sketchPrompt }, prompt: system, model: label(choice) };
 }
 
+const MotionGen = zod.object({ motionPrompt: zod.string() });
+
+/** 007 R2: the motion prompt of one shot for the video model, from the shot and its script line (English). */
+export async function generateMotionPrompt(choice: ModelChoice, title: string, shot: BriefInput & { brief: string }): Promise<GenResult<{ motionPrompt: string }>> {
+  const prompt = `Video: ${title}\n\n<script_section>\n${shot.sectionTitle}\nNarration: ${shot.narration}\n</script_section>\n\n<shot>\nShot ${shot.code}, ${shot.durationSec} seconds.\nWhat we see: ${shot.visual}\nBrief: ${shot.brief || "none"}\n</shot>`;
+  const out = await structured(choice, MotionGen, MOTION_PROMPT_RULES, prompt, "motion").catch((e) => {
+    throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) failed to write the motion prompt: ${e instanceof Error ? e.message : String(e)}`);
+  });
+  const motionPrompt = out.motionPrompt.replace(/\s+/g, " ").trim().slice(0, 600);
+  if (!motionPrompt) throw new Error(`${PROVIDER_NAMES[choice.provider]} (${choice.model}) returned an empty motion prompt.`);
+  return { data: { motionPrompt }, prompt: MOTION_PROMPT_RULES, model: label(choice) };
+}
+
 export type TranslateSectionInput = { beatTitle: string; narration: string; onScreenText: string; shotTexts: string[] };
 export type TranslatedSection = TranslateSectionInput;
 const TranslateGen = zod.object({ beatTitle: zod.string(), narration: zod.string(), onScreenText: zod.string(), shotTexts: zod.array(zod.string()) });
@@ -274,3 +287,4 @@ function label(c: ModelChoice) {
 // Impact     : Returns { brief, sketchPrompt } instead of a string; callers in src/lib/assets/index.ts updated.
 //              004 R11: translateSection (one section, also used by Retranslate); translateVideo runs it for every section.
 //              004: translateVideo translates an approved script (sections, shot on-screen texts, title) into Mexican Spanish.
+//              007 (2026-12-24): generateMotionPrompt drafts the AI motion prompt of a shot (English, for Wan 2.2).
