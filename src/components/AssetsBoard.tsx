@@ -9,7 +9,7 @@ import { ComfyPanel } from "./ComfyPanel";
 import { ImageViewer } from "./ImageViewer";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
-type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video" }>; visuals: Record<string, { source: "final" | "render"; mediaId: string } | null> };
+type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched: { name: string; reason: string }[]; waiting: string[]; approved: boolean; media: Record<string, { kind: "image" | "video"; source?: string }>; visuals: Record<string, { source: "final" | "render"; mediaId: string } | null> };
 
 type Props = { projectId: string; data?: Assets; stale?: boolean; onSteps: (s: StepsMap) => void };
 
@@ -47,6 +47,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const [templates, setTemplates] = useState<Record<string, { name: string; fields: Record<string, string> }>>({});
   const [elapsed, setElapsed] = useState(0);
   const [comfyReady, setComfyReady] = useState(false);
+  const [sketchResult, setSketchResult] = useState<{ done: string[]; skipped: string[]; failed: { code: string; reason: string }[] } | null>(null);
   const onStepsRef = useRef(onSteps);
   useEffect(() => { onStepsRef.current = onSteps; });
 
@@ -89,6 +90,28 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
     } catch (e) {
       setError((e as Error).message);
       await post({ action: "scan" }).catch(() => {}); // an earlier brief or sketch may have been saved: show the real state
+    } finally {
+      setBusy("");
+    }
+  }
+
+  /** 008 R1, R2: the shot's sketch becomes its final; asks first when it would replace a final or rendered clip. */
+  async function applySketch(code: string, hasFinal: boolean) {
+    if (hasFinal && !window.confirm(`Replace the final of ${code} with its sketch?`)) return;
+    await run(`sketch-final:${code}`, { action: "sketch-final", code, replace: hasFinal });
+  }
+
+  /** 008 R3, R4: every shot with a sketch and no final gets its sketch; the shots without a sketch are named. */
+  async function applyAllSketches() {
+    setError("");
+    setSketchResult(null);
+    setBusy("sketch-finals");
+    try {
+      const d = (await post({ action: "sketch-finals" })) as View & { sketchFinals?: { done: string[]; skipped: string[]; failed: { code: string; reason: string }[] } };
+      if (d.sketchFinals) setSketchResult(d.sketchFinals);
+    } catch (e) {
+      setError((e as Error).message);
+      await post({ action: "scan" }).catch(() => {});
     } finally {
       setBusy("");
     }
@@ -247,7 +270,25 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
             <div className="mt-2 flex flex-wrap gap-1.5">
               {missing.map((c) => <span key={c} className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs text-amber-900">{c}</span>)}
             </div>
+            {(() => {
+              const withSketch = data.shots.filter((s) => missing.includes(s.code) && s.sketchId && s.assetType !== "animated-template").length;
+              return (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button className="btn-secondary" disabled={!!busy || !!view?.approved || withSketch === 0} onClick={applyAllSketches} data-testid="sketch-finals">
+                    {busy === "sketch-finals" ? "Saving sketches as finals…" : `Use sketches for all missing finals (${withSketch})`}
+                  </button>
+                  <span className="text-xs text-stone-500">Keeps the pencil look; a real final uploaded or dropped later replaces it.</span>
+                </div>
+              );
+            })()}
           </>
+        )}
+        {sketchResult && (
+          <div className="mt-2 text-xs text-stone-700" data-testid="sketch-finals-result">
+            Used the sketch as final for {sketchResult.done.length} shot{sketchResult.done.length === 1 ? "" : "s"}.
+            {sketchResult.skipped.length > 0 && <> No sketch yet, skipped: {sketchResult.skipped.join(", ")}.</>}
+            {sketchResult.failed.length > 0 && <span className="text-red-700"> Could not use: {sketchResult.failed.map((f) => `${f.code} (${f.reason})`).join("; ")}.</span>}
+          </div>
         )}
         {view && (
           <div className="mt-3 border-t border-stone-200 pt-2 text-xs text-stone-600">
@@ -312,12 +353,14 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
               const tpl = templates[shot.code] ?? shot.template ?? { name: "title-card", fields: defaultFields("title-card", shot) };
               const setTpl = (t: { name: string; fields: Record<string, string> }) => setTemplates({ ...templates, [shot.code]: t });
               const working = busy.endsWith(`:${shot.code}`);
+              // 008 CA1: once the sketch is the final, the card's sketch tools are locked (Back to sketch unlocks; Upload final still replaces it)
+              const sketchFinal = visual?.source === "final" && view?.media[visual.mediaId]?.source === "sketch";
               return (
                 <div key={shot.code} className="card space-y-2 !p-3" data-testid={`slot-${shot.code}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-sm font-semibold">{shot.code}</span>
                     <span className={`rounded px-1.5 py-0.5 text-xs ${done ? "bg-emerald-100 text-emerald-900" : "bg-stone-100 text-stone-600"}`}>
-                      {visual ? (visual.source === "render" ? "Rendered clip" : "Final file") : shot.sketchId ? "Sketch only" : "Empty"}
+                      {visual ? (visual.source === "render" ? "Rendered clip" : view?.media[visual.mediaId]?.source === "sketch" ? "Final: sketch" : "Final file") : shot.sketchId ? "Sketch only" : "Empty"}
                     </span>
                   </div>
                   <div className="text-xs text-stone-500">{ASSET_TYPE_LABELS[shot.assetType]} · {shot.durationSec}s</div>
@@ -360,7 +403,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                     <div>
                       <label className="label">Sketch prompt</label>
                       <textarea
-                        className="field h-16 text-xs" aria-label={`Sketch prompt ${shot.code}`} maxLength={1000}
+                        className="field h-16 text-xs" aria-label={`Sketch prompt ${shot.code}`} maxLength={1000} readOnly={sketchFinal}
                         placeholder="Generate drafts this. Main subject first, then action, framing and background. English, no colours or text."
                         value={prompts[shot.code] ?? shot.sketchPrompt}
                         onChange={(e) => setPrompts({ ...prompts, [shot.code]: e.target.value })}
@@ -399,7 +442,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                                   .then(() => setPrompts((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== shot.code))));
                               }
                             }}
-                            disabled={!!busy || !comfyReady || !(prompts[shot.code] ?? shot.sketchPrompt).trim()}
+                            disabled={!!busy || sketchFinal || !comfyReady || !(prompts[shot.code] ?? shot.sketchPrompt).trim()}
                             title={!comfyReady ? "Start ComfyUI above first" : undefined}
                           >
                             {shot.sketchId ? "Redraw sketch" : "Draw sketch"}
@@ -435,7 +478,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="btn-secondary" disabled={!!busy}
+                      className="btn-secondary" disabled={!!busy || sketchFinal}
                       onClick={() => {
                         const editing = prompts[shot.code] !== undefined && prompts[shot.code] !== shot.sketchPrompt;
                         if (!isTemplate && (shot.sketchPromptEdited || editing)
@@ -446,6 +489,16 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                     >
                       {busy === `generate:${shot.code}` ? "Working…" : isTemplate ? "Generate brief" : "Generate brief + sketch prompt"}
                     </button>
+                    {!isTemplate && shot.sketchId && (sketchFinal ? (
+                      <button className="btn-secondary" disabled={!!busy || !!view?.approved} title="Removes the sketch as final, so the sketch can be changed again"
+                        onClick={() => run(`sketch-final-undo:${shot.code}`, { action: "sketch-final-undo", code: shot.code })} data-testid={`sketch-final-undo-${shot.code}`}>
+                        {busy === `sketch-final-undo:${shot.code}` ? "Unlocking…" : "Back to sketch"}
+                      </button>
+                    ) : (
+                      <button className="btn-secondary" disabled={!!busy || !!view?.approved} onClick={() => applySketch(shot.code, done)} data-testid={`sketch-final-${shot.code}`}>
+                        {busy === `sketch-final:${shot.code}` ? "Saving…" : "Use sketch as final"}
+                      </button>
+                    ))}
                     <label className={`btn-secondary cursor-pointer ${busy ? "pointer-events-none opacity-50" : ""}`}>
                       {busy === `upload:${shot.code}` ? "Uploading…" : "Upload final"}
                       <input
@@ -483,3 +536,6 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 //              save are kept; pointercancel also ends the press.
 // Impact     : Generate and Generate all draft brief + sketch prompt only (no ComfyUI needed). Draw sketch saves an unsaved prompt
 //              edit, then calls the "sketch" action; it is disabled until ComfyUI runs with the model (always ready when images are mocked).
+//              008 (2026-12-25): Use sketch as final on cards with a sketch (asks before replacing a final), Use sketches for all
+//              missing finals with the skipped shots named, and a 'Final: sketch' badge.
+//              CA1 (Joel): a card whose final is its sketch locks Generate, Draw/Redraw and the sketch prompt; Back to sketch unlocks it.

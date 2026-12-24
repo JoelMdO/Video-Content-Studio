@@ -69,7 +69,8 @@ export async function projectWithAssets(edit?: (board: any) => void) { // eslint
 }
 
 export async function assets(id: string, body: unknown) {
-  const res = await assetsPost(new Request("http://test/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
+  const headers = { origin: "http://localhost:3000", host: "localhost:3000" }; // as the studio page sends it
+  const res = await assetsPost(new Request("http://localhost:3000/api", { method: "POST", headers, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 

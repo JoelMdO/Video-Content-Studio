@@ -71,7 +71,7 @@ export type MediaRole = "sketch" | "final" | "render" | "voice-take" | "voice-up
 
 type NewMedia = {
   projectId: string; kind: MediaKind; role: MediaRole; ref: string;
-  mime: string; bytes: number; source: "ai" | "upload" | "drop" | "render" | "mix"; model?: string; prompt?: string; relPath: string;
+  mime: string; bytes: number; source: "ai" | "upload" | "drop" | "render" | "mix" | "sketch"; model?: string; prompt?: string; relPath: string;
 };
 
 function insertMedia(m: NewMedia) {
@@ -182,3 +182,4 @@ export function resolveMediaPath(row: Pick<MediaRow, "projectId" | "path">) {
 //              validateAudioUpload are separate from MEDIA_TYPES, so a shot's final can still only be an image or video.
 //              Review F53: storeStream takes the byte limit (500 MB for audio), counted while streaming.
 //              006 (2026-12-24): roles "depth" (depth mask of a still) and "motion" (camera-move clip).
+//              008 (2026-12-25): source "sketch" (a final made from the shot's sketch).

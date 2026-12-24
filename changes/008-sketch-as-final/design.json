@@ -1,0 +1,318 @@
+{
+  "id": "008-sketch-as-final",
+  "title": "Use sketch as final",
+  "route": "feature",
+  "branch": "feat/008-sketch-as-final",
+  "base": "main (PR #7 merged; independent of PR #8)",
+  "spec": "Joel, 2026-12-25: Assets approval refused because 46 shots have no final file. Sketches are drafts and do not count. Joel asked for a brief for 'Use sketch as final' (per shot and for all shots), so a video can be made with the pencil look, or moved on and improved shot by shot later.",
+  "summary": "On the Assets board, a shot that has a sketch gets a Use sketch as final button, and the board gets Use sketches for all missing finals. The sketch is saved as the shot's final in its own file, upscaled to 1920x1080, so the rest of the pipeline (voiceover, Animate, package) works as with any uploaded final. A real final uploaded or dropped later replaces it as today. Cards, the checklist and the package report say which finals are sketches.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "When Joel clicks Use sketch as final on a shot that has a sketch and no final, the system shall save that sketch as the shot's final.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R2",
+      "text": "If the shot already has a final file or a rendered clip, then the system shall ask Joel to confirm before the sketch replaces it.",
+      "risk": "low",
+      "tests": "1 e2e"
+    },
+    {
+      "id": "R3",
+      "text": "When Joel clicks Use sketches for all missing finals, the system shall save the sketch as the final of every shot that has a sketch and no final or rendered clip.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R4",
+      "text": "When Use sketches for all missing finals ends, the system shall name the shots it skipped because they have no sketch.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R5",
+      "text": "The system shall save each sketch used as a final as a new 1920x1080 PNG file of its own (upscaled, see Q1), so a later new sketch does not change the final.",
+      "risk": "low",
+      "tests": "1 integration (ffprobe size, separate media row)"
+    },
+    {
+      "id": "R6",
+      "text": "The system shall mark a final made from a sketch as 'Final: sketch' on its card.",
+      "risk": "low",
+      "tests": "1 e2e"
+    },
+    {
+      "id": "R7",
+      "text": "When the DaVinci package is exported, the system shall list in its report the shots whose final is a sketch.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R8",
+      "text": "If the shot is an animated template, then the system shall not offer Use sketch as final for it.",
+      "risk": "low",
+      "tests": "1 integration"
+    },
+    {
+      "id": "R9",
+      "text": "While the visual assets are approved, the system shall refuse Use sketch as final and say to reopen them first.",
+      "risk": "low",
+      "tests": "1 integration"
+    }
+  ],
+  "architecture": {
+    "components": [
+      {
+        "id": "assets_ui",
+        "name": "Assets board: Use sketch as final on each card with a sketch; Use sketches for all missing finals next to the checklist; 'Final: sketch' badge",
+        "path": "src/components/AssetsBoard.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "assets_route",
+        "name": "Assets route: actions 'sketch-final' {code, replace} and 'sketch-finals'",
+        "path": "src/app/api/projects/[id]/assets/route.ts",
+        "layer": "api",
+        "status": "changed"
+      },
+      {
+        "id": "assets_service",
+        "name": "Assets service: sketchAsFinal, sketchesAsFinals (ffmpeg upscale to 1920x1080 PNG, store as role 'final' with source 'sketch', link)",
+        "path": "src/lib/assets/index.ts",
+        "layer": "service",
+        "status": "changed"
+      },
+      {
+        "id": "export",
+        "name": "Package report line: finals that are sketches",
+        "path": "src/lib/export/package.ts",
+        "layer": "service",
+        "status": "changed"
+      },
+      {
+        "id": "db",
+        "name": "media: a new row per sketch final (role 'final', source 'sketch'); assets step: finalId as today",
+        "path": "src/lib/assets/media.ts",
+        "layer": "data",
+        "status": "changed"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "assets_ui",
+        "to": "assets_route",
+        "label": "sketch-final / sketch-finals"
+      },
+      {
+        "from": "assets_route",
+        "to": "assets_service",
+        "label": "refused while assets are approved"
+      },
+      {
+        "from": "assets_service",
+        "to": "db",
+        "label": "new PNG + media row, finalId"
+      },
+      {
+        "from": "export",
+        "to": "db",
+        "label": "source 'sketch' named in the report"
+      }
+    ]
+  },
+  "data_changes": [
+    {
+      "what": "Media source gains 'sketch' (a final made from a sketch). No new table; existing rows unchanged.",
+      "reversible": true
+    }
+  ],
+  "externals": [
+    {
+      "name": "ffmpeg (already used)",
+      "use": "Upscale the 1024x576 sketch to 1920x1080 (lanczos).",
+      "cost": "none"
+    }
+  ],
+  "guardrails": [
+    "Nothing is generated: the approved sketch image is reused, so this is fast and free.",
+    "Real finals always win: an upload or drop after a sketch final replaces it as today (newest final wins).",
+    "No ComfyUI needed.",
+    "Joel's uploaded finals are never replaced without a confirmation."
+  ],
+  "risks": [
+    {
+      "risk": "Pencil sketches upscaled from 1024x576 look soft at 1080p.",
+      "mitigation": "Lanczos upscale; finals can be replaced any time; an AI upscale or 'Draw final' is a later change."
+    }
+  ],
+  "env_vars": [],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Service + route: sketch-final, sketch-finals (upscale, store, link, skipped list, approved refusal)",
+      "delivers": [
+        "R1",
+        "R3",
+        "R4",
+        "R5",
+        "R8",
+        "R9"
+      ],
+      "group": 1,
+      "done": true
+    },
+    {
+      "id": "T2",
+      "title": "Board: buttons, confirmation, badge; package report line; README",
+      "delivers": [
+        "R2",
+        "R6",
+        "R7"
+      ],
+      "group": 2,
+      "done": true
+    }
+  ],
+  "test_plan": {
+    "budget": "about 8: 6 integration, 1 browser journey, 1 manual look",
+    "where": "Integration tests against a temp database with mock sketches (real ffmpeg for the upscale, ffprobe for the size). The browser journey draws a mock sketch, uses it as final, sees the badge and the checklist shrink, and confirms replacing an uploaded final."
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "title": "Use sketches for all missing finals on your project, then check a few at full size",
+      "why": "Confirms the pencil look holds up at 1080p.",
+      "blocks": "nothing"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "Q1",
+      "question": "Save the sketch as is (1024x576) or upscaled to 1920x1080?",
+      "recommendation": "Upscaled to 1920x1080 (lanczos), so DaVinci and Animate get full-HD stills like any other final.",
+      "answer": "Upscaled to 1920x1080 (lanczos)."
+    },
+    {
+      "id": "Q2",
+      "question": "Should Use sketches for all missing finals also replace finals that already exist?",
+      "recommendation": "No: only shots with no final; replacing a real final is per shot, with a confirmation (R2).",
+      "answer": "No: only shots without a final or rendered clip."
+    }
+  ],
+  "later": [
+    "Draw final with ComfyUI: a full-quality image in a chosen style instead of the pencil sketch.",
+    "AI upscale (ESRGAN in ComfyUI) for sketch finals."
+  ],
+  "approval": {
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-25",
+    "notes": "'approved 008 with your recommendations': Q1 upscale to 1920x1080, Q2 all-missing only fills shots without a final."
+  },
+  "timeline": [
+    {
+      "at": "2026-12-25",
+      "what": "Joel hit the Assets approval check (46 shots without a final) and asked for this brief."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Joel approved with the recommendations."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Implementation T1-T2 done."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Review F107-F112 fixed; PR marked ready."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "CA1: card lock after Use sketch as final, with Back to sketch."
+    }
+  ],
+  "implementation": {
+    "files": [
+      "src/lib/assets/index.ts (sketchAsFinal, sketchesAsFinals, view media source)",
+      "src/lib/assets/messages.ts (new)",
+      "src/lib/assets/media.ts (source 'sketch')",
+      "src/app/api/projects/[id]/assets/route.ts (sketch-final, sketch-finals)",
+      "src/lib/export/package.ts (report line)",
+      "src/components/AssetsBoard.tsx",
+      "README.md",
+      "tests/sketch-final.int.test.ts (new), e2e/assets.spec.ts"
+    ],
+    "notes": [
+      "finalLinkedAt is left as it was, so a real final dropped later (newer than the last dropped one) still replaces the sketch final.",
+      "The bulk action only fills slots that are still empty when it links, so an upload or drop made meanwhile is kept."
+    ],
+    "checks": {
+      "tsc": "pass",
+      "eslint": "pass",
+      "vitest": "128 passed",
+      "playwright": "5 passed"
+    }
+  },
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-25",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F107",
+        "severity": "major",
+        "summary": "Report missed sketch finals placed as Animate clips",
+        "status": "fixed",
+        "fix_applied": "The report checks the shot's own final; test renders a camera move on a sketch shot (fails without the fix)."
+      },
+      {
+        "id": "F108",
+        "severity": "minor",
+        "summary": "Per-shot link not re-checked after ffmpeg",
+        "status": "fixed",
+        "fix_applied": "Draft status and the shot's final/clip are checked again with no await before linking; otherwise the new file is discarded and the board says why."
+      },
+      {
+        "id": "F109",
+        "severity": "minor",
+        "summary": "One bad sketch stopped the bulk run",
+        "status": "fixed",
+        "fix_applied": "Each shot is tried on its own; failed shots are returned with the reason and shown on the board; tested."
+      },
+      {
+        "id": "F110",
+        "severity": "minor",
+        "summary": "No studio-origin check on the new actions",
+        "status": "fixed",
+        "fix_applied": "sketch-final and sketch-finals are refused (403) from other sites; tested."
+      },
+      {
+        "id": "F111",
+        "severity": "nit",
+        "summary": "Bulk run wrote one version per shot",
+        "status": "fixed",
+        "fix_applied": "All PNGs are made first, then linked in one version; tested."
+      },
+      {
+        "id": "F112",
+        "severity": "nit",
+        "summary": "messages.ts CHANGE LOG named the wrong importer; duplicate imports",
+        "status": "fixed",
+        "fix_applied": "Corrected; imports merged."
+      }
+    ]
+  },
+  "changes_after_approval": [
+    {
+      "id": "CA1",
+      "what": "Joel (2026-12-25): once a shot's final is its sketch, the card's sketch tools are locked (Generate brief + sketch prompt, Draw/Redraw sketch, the sketch prompt box); Upload final stays so a real final can replace it. A Back to sketch button (route action sketch-final-undo, studio page only) removes the sketch final and its file and unlocks the card.",
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-25",
+      "notes": "Requested by Joel: 'after sketch gets final, the buttons around it (same card) shall be disable'. Back to sketch added so the lock is never a dead end."
+    }
+  ]
+}
