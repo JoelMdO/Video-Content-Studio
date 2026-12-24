@@ -3,13 +3,13 @@
   "title": "Spanish version of a video",
   "route": "feature",
   "branch": "feat/004-spanish-version",
-  "base": "feat/003-postproduction (Phase 4a, PR #4); rebased on main once PR #4 is merged",
+  "base": "main (PR #4 merged 2026-12-24)",
   "spec": "Joel's request, 2026-12-24: add a step so the Spanish version of a video is made as part of the process. Chosen option: one click makes a Spanish version of an English video, reusing its visual assets.",
   "summary": "Once an English project's script and visual assets are approved, a 'Make Spanish version' button on the DaVinci package page creates a linked Spanish project with a translated title. The studio translates the approved script into Mexican Spanish with the AI (same sections, same order) and opens it as a draft for Joel to edit and approve. On approval, the storyboard and the approved visual assets are carried over from the English project, with each shot's on-screen text translated, so no image is generated again. The Spanish project then goes through the normal Voiceover and DaVinci package steps, spoken with Joel's Spanish voice reference and with Spanish captions. Settings > Voice keeps one reference per language (English and Spanish).",
   "requirements": [
     {
       "id": "R1",
-      "text": "While an English project's script or visual assets are not approved, the system shall not offer 'Make Spanish version' on the DaVinci package page (above the Export button) and shall refuse the request.",
+      "text": "While an English project's script or visual assets are not approved, the system shall refuse to make its Spanish version and show why on the DaVinci package page.",
       "risk": "low",
       "tests": "1 integration"
     },
@@ -404,6 +404,10 @@
     {
       "at": "2026-12-24",
       "what": "Re-review: F61-F71 confirmed fixed; F72-F75 fixed with tests; F76 (R1 wording) waits for Joel as CA4."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved CA4 (R1 wording) and merged PR #4; branch rebased on main and the PR marked ready."
     }
   ],
   "implementation": {
@@ -545,7 +549,7 @@
         "id": "F76",
         "severity": "major",
         "summary": "R1 had two 'shall's and said the button is not offered, while it is shown disabled",
-        "status": "waiting for Joel's approval (CA4)"
+        "status": "fixed: R1 rewritten, CA4 approved by Joel"
       }
     ],
     "rereview": {
@@ -624,8 +628,9 @@
       "id": "CA4",
       "finding": "F76",
       "what": "Rewrite R1 to: 'While an English project's script or visual assets are not approved, the system shall refuse to make its Spanish version and show why on the DaVinci package page.'",
-      "approved_by": null,
-      "status": "waiting for Joel"
+      "approved_by": "Joel",
+      "status": "approved",
+      "at": "2026-12-24"
     }
   ]
 }
