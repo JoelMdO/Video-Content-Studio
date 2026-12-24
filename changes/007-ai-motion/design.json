@@ -397,6 +397,10 @@
     {
       "at": "2026-12-25",
       "what": "Joel chose option B. Turbo model downloaded to the SSD; workflow switched; ComfyUI busy note added. Timing test waits until Joel's sketches are done."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Spike rounds 2 and 3 (Turbo): faster sampling but 11-22 min per clip and invented objects on the gears sketch."
     }
   ],
   "implementation": {
@@ -507,6 +511,23 @@
     "at": "2026-12-25",
     "setup": "Real ComfyUI on Joel's M3 16 GB, voice engine off; Wan 2.2 TI2V 5B Q4_K_M + umt5 Q4 + wan2.2_vae from the SSD; 832x480, 73 frames, 20 steps; a 1024x576 project sketch of gears.",
     "result": "All nodes and files found (wanMissing empty), the workflow was accepted and sampled. About 175-210 s per step (6 of 20 steps in 19 min), so about 65 min for the sampling alone plus the VAE decode. Free memory 17-27% during sampling. Cancelled by the lead at step 6 because Joel's sketch was queued behind it.",
-    "conclusion": "The workflow works, but this size and length are too slow for daily use on this Mac. Needs smaller settings and/or a faster model before the PR is ready (decision for Joel)."
+    "conclusion": "On Joel's 16 GB M3, Wan 2.2 5B (regular or Turbo) is too slow (11-22 min per 2 s clip) and, on pencil sketches, invents objects (a colour blob, a hand). Not usable as is; decision for Joel.",
+    "rounds": [
+      {
+        "round": 1,
+        "setup": "regular 5B Q4, 832x480, 73 frames, 20 steps, CFG 5",
+        "result": "about 3 min per step; cancelled at step 6/20 (Joel's sketch waiting)."
+      },
+      {
+        "round": 2,
+        "setup": "Turbo 5B Q4, 640x352, 49 frames, 4 steps, CFG 1",
+        "result": "sampling 77 s, VAE decode about 9 min, total 652 s; ComfyUI peak 4.8 GB. Pencil style and gears kept, gears move, but an invented pink/orange blob grows over the gears from mid-clip."
+      },
+      {
+        "round": 3,
+        "setup": "Turbo, 832x480, 49 frames, 4 steps, CFG 1, latent x0.8, tiled VAE decode (256/32, temporal 16/4)",
+        "result": "total 1320 s (slower); an invented hand holding a wrench/pen enters the frame and stays. On a pencil sketch Wan tends to add a hand drawing it; at CFG 1 the negative prompt is ignored."
+      }
+    ]
   }
 }
