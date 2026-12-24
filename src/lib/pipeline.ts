@@ -113,6 +113,40 @@ export const AssetShotSchema = z.object({
   template: TemplateSchema.optional(),
 });
 export const AssetsSchema = z.object({ shots: z.array(AssetShotSchema).max(1200) });
+
+/** One sentence of a section's narration and its generated take (an audio media id). */
+export const VoiceSentenceSchema = z.object({
+  text: z.string().max(2000),
+  takeId: z.string().optional(),
+  durationSec: z.number().min(0).optional(),
+});
+/**
+ * Voiceover of one script section: generated sentence takes, or Joel's uploaded recording (which wins).
+ * audioId is the section file the takes (or the upload) were mixed into; durationSec its length.
+ */
+export const VoiceSectionSchema = z.object({
+  index: z.number().int().min(0),
+  title: z.string().default(""),
+  sentences: z.array(VoiceSentenceSchema).max(400),
+  uploadId: z.string().optional(),
+  audioId: z.string().optional(),
+  durationSec: z.number().min(0).optional(),
+});
+export const VoiceoverSchema = z.object({
+  gapSec: z.number().min(0).max(3).default(0.3),
+  sections: z.array(VoiceSectionSchema).max(200),
+  /** Shot code -> length in seconds, fitted to the section audio when the voiceover is approved. */
+  fitted: z.record(z.string(), z.number()).default({}),
+});
+export type VoiceSentence = z.infer<typeof VoiceSentenceSchema>;
+export type VoiceSection = z.infer<typeof VoiceSectionSchema>;
+export type Voiceover = z.infer<typeof VoiceoverSchema>;
+
+/** Every package exported for DaVinci Resolve, newest last. */
+export const ExportSchema = z.object({
+  exports: z.array(z.object({ at: z.number(), folder: z.string(), report: z.array(z.string()).default([]) })).max(500),
+});
+export type Exports = z.infer<typeof ExportSchema>;
 export type AssetShot = z.infer<typeof AssetShotSchema>;
 export type Assets = z.infer<typeof AssetsSchema>;
 
@@ -128,7 +162,7 @@ export function codeFromFileName(name: string) {
   return m ? m[0].toUpperCase() : null;
 }
 
-export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script" | "storyboard" | "assets";
+export type StepKey = "article" | "narrative" | "beats" | "hooks" | "script" | "storyboard" | "assets" | "voiceover" | "export";
 
 export const PHASE1_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
   { key: "article", label: "Article", description: "Import and clean the blog article", ai: false },
@@ -146,11 +180,16 @@ export const PHASE3_STEPS: { key: StepKey; label: string; description: string; a
   { key: "assets", label: "Visual assets", description: "A brief, a sketch and the final visual for every shot", ai: false },
 ];
 
+export const PHASE4_STEPS: { key: StepKey; label: string; description: string; ai: boolean }[] = [
+  { key: "voiceover", label: "Voiceover", description: "The script spoken in your cloned voice, sentence by sentence, or your own recording", ai: false },
+  { key: "export", label: "DaVinci package", description: "Named media, voiceover, SRT captions and an FCPXML timeline for DaVinci Resolve", ai: false },
+];
+
 /** All steps in pipeline order. */
-export const ALL_STEPS = [...PHASE1_STEPS, ...PHASE2_STEPS, ...PHASE3_STEPS];
+export const ALL_STEPS = [...PHASE1_STEPS, ...PHASE2_STEPS, ...PHASE3_STEPS, ...PHASE4_STEPS];
 
 export const LATER_PHASES = [
-  { label: "Phase 4: Post-production", items: ["Voiceover", "Captions", "DaVinci package"] },
+  { label: "Phase 4b: Publishing extras", items: ["Thumbnail", "Title & description", "Music", "Template library"] },
 ];
 
 export const STEP_SCHEMAS = {
@@ -161,6 +200,8 @@ export const STEP_SCHEMAS = {
   script: ScriptSchema,
   storyboard: StoryboardSchema,
   assets: AssetsSchema,
+  voiceover: VoiceoverSchema,
+  export: ExportSchema,
 } as const;
 
 export function previousStep(step: StepKey): StepKey | null {
@@ -233,4 +274,6 @@ export function assetsMatchBoard(assets: Assets, board: Storyboard) {
 // Date       : 2026-12-23
 // Reason     : Shots get a sketch prompt (AI draft, editable) that the sketch is drawn from, instead of the long brief;
 //              sketchPromptEdited marks Joel's own prompt (Generate asks before replacing it).
+//              Phase 4a: voiceover and export (DaVinci package) steps with their schemas; Phase 4b extras listed as "soon".
 // Impact     : AssetShotSchema.sketchPrompt defaults to "": existing assets JSON parses unchanged.
+//              StepKey, ALL_STEPS and STEP_SCHEMAS gain "voiceover" and "export" after "assets". Earlier steps unchanged.

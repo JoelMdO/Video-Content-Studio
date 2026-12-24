@@ -27,7 +27,14 @@ Every step is AI-drafted, editable, and must be approved before the next unlocks
 - **ComfyUI (sketches)**: download an SDXL checkpoint (for example `sd_xl_base_1.0.safetensors`, about 7 GB) into your ComfyUI folder's `models/checkpoints` (default folder: `~/ComfyUI-Installs/Comfy/ComfyUI`). On the Assets board, **Start ComfyUI** runs it for you (its own `.venv` Python, `main.py` on the port of `COMFYUI_URL`, log in `DATA_DIR/logs/comfyui.log`); **Stop ComfyUI** frees its memory (about 10 GB) and only stops a ComfyUI the studio started. "Generate all" waits until ComfyUI runs with the model. Sketches are drafts at 1024x576 with 15 steps; a sketch is cancelled in ComfyUI after 15 minutes or when you press Stop. Optional in `.env.local`: `COMFYUI_URL` (another address; the studio starts ComfyUI only on this Mac), `COMFYUI_CHECKPOINT` (another model file name) and `COMFYUI_DIR` (another ComfyUI folder, the one holding `main.py` and `.venv`). Without ComfyUI the brief still works and you can upload the final file; the error names ComfyUI. With `AI_PROVIDER=mock` a placeholder image is used instead.
 - Rendering also needs `ffprobe` (installed with ffmpeg, for example `brew install ffmpeg`), which checks the finished clip.
 
-Phase 4 (post-production: voiceover, captions, DaVinci package) comes in the next steps.
+**Phase 4a (Postproduction)** adds two steps, unlocked once the visual assets are approved:
+
+- **Voice reference (once)**: in **Settings > Voice**, upload 15 to 30 seconds of yourself reading naturally in a quiet room (5 to 60 s; wav, mp3, m4a, aac or flac). Takes are spoken in this cloned voice; without it they are refused. The same card sets expressiveness, pace and the watermark (an inaudible mark from Resemble AI that says the audio is AI-made; on by default, it does not change the sound).
+- **Voice engine**: Chatterbox (MLX port, free, MIT licence) runs on this Mac. On the Voiceover board, **Install voice engine** creates its own Python in `~/Library/Application Support/content-studio/voice-engine/.venv-mlx` (needs [uv](https://docs.astral.sh/uv/), for example `brew install uv`; about 1 GB once, log in `DATA_DIR/logs/voice-install.log`). **Start voice engine** loads the model (the first start downloads about 8 GB of weights into the Hugging Face cache; then about a minute), **Stop** frees its memory (about 4 GB). With 16 GB, stop ComfyUI first: the panel offers to. Optional in `.env.local`: `VOICE_ENGINE_URL` (default `http://127.0.0.1:8189`; the studio starts the engine only on this Mac) and `VOICE_ENGINE_DIR` (another folder for its Python). With `AI_PROVIDER=mock` the takes are silent placeholders.
+- **Voiceover**: **Start voiceover** splits each script section into sentences. **Generate takes** speaks a section one sentence at a time (**Generate all** does every section, with **Stop**), then mixes it into one file with 0.3 s between sentences, loudness-normalised, 48 kHz WAV. Play the section or any sentence; **Re-take** speaks one sentence again. **Upload recording** uses your own recording for a section instead (until you remove it). If the engine fails, the takes made so far are kept. **Rebuild from script** picks up script changes and keeps takes of unchanged sentences. Approval is refused while any section has no audio; on approval each section's shots are stretched or shrunk to the length of its audio, in whole frames.
+- **DaVinci package**: **Export package** writes `DATA_DIR/projects/<project id>/export/<date_time>/` with `media/<shot code>.<ext>` for every shot, `audio/VO-01.wav` per section, `captions.srt` (lines of at most 42 characters, 2 lines per caption, timed from the takes; uploaded recordings are spread by word count), `timeline.fcpxml` (1920x1080, 30 fps) and `report.txt` (videos shorter than their slot). **Show in Finder** opens it. In DaVinci Resolve: **File > Import > Timeline**, pick `timeline.fcpxml`, then import `captions.srt` onto a subtitle track. Files on the same disk are hard links, so the package takes no extra space.
+
+Phase 4b (thumbnail, title and description, music, template library) comes later.
 
 ## Run it on the Mac (development)
 
@@ -76,7 +83,7 @@ Put `ANTHROPIC_API_KEY=...` in `.env.local`, restart, then in **Settings** switc
 ```bash
 pnpm test        # unit + integration (temp data folder, mock provider, no network, no env file)
 pnpm exec playwright install chromium   # once
-pnpm test:e2e    # browser journey for the storyboard board (starts its own dev server on port 3107; stop other `next dev` servers first)
+pnpm test:e2e    # browser journeys (storyboard, assets, voiceover and package) (starts its own dev server on port 3107; stop other `next dev` servers first)
 ```
 
 ## Moving to the Windows laptop later
@@ -93,6 +100,8 @@ Same steps on Windows: install Node.js and Ollama for Windows, copy the folder, 
 - `src/lib/projects.ts`: versions, approval, gating, stale detection
 - `src/lib/db/`: SQLite (Drizzle), tables are created on first run
 - `src/lib/assets/`: Phase 3 service (briefs, ComfyUI sketches, drop folder, media files, Remotion render)
+- `src/lib/voice/`, `voice-engine/`: Phase 4a voiceover (engine launcher, takes, mix, captions) and the local Chatterbox server
+- `src/lib/export/`: the DaVinci package (FCPXML timeline)
 - `src/remotion/`: the four animated templates (Remotion + GSAP)
 - `src/components/`: UI (workspace, step editors, storyboard board, assets board, settings)
 - `tests/`, `src/lib/*.test.ts`, `e2e/`: Vitest and Playwright tests

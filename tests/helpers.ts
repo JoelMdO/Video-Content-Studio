@@ -87,3 +87,28 @@ export async function uploadRaw(id: string, file: { name: string; type: string; 
   const res = await uploadPost(new Request(url, init), { params: Promise.resolve({ id }) } as never);
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
+
+/** Mock pipeline up to approved assets: every shot gets an uploaded final (PNG bytes, or `files[code]` when given). */
+export async function projectWithApprovedAssets(files: Record<string, { name: string; type: string; body: BodyInit }> = {}) {
+  const id = await projectWithAssets();
+  const codes = (await assets(id, { action: "scan" })).json.checklist as string[];
+  for (const c of codes) {
+    const up = await uploadRaw(id, files[c] ?? { name: `${c}.png`, type: "image/png", body: Buffer.from("89504e470d0a1a0a", "hex") }, c);
+    if (up.status !== 200) throw new Error(`upload ${c}: ${up.json.error}`);
+  }
+  const ok = await assets(id, { action: "approve" });
+  if (ok.status !== 200) throw new Error(`approve assets: ${ok.json.error}`);
+  return id;
+}
+
+export async function voiceover(id: string, body: unknown) {
+  const { POST } = await import("@/app/api/projects/[id]/voiceover/route");
+  const res = await POST(new Request("http://test/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+export async function exportAction(id: string, action: string, headers: Record<string, string> = {}) {
+  const { POST } = await import("@/app/api/projects/[id]/export/route");
+  const res = await POST(new Request("http://localhost:3000/api", { method: "POST", headers, body: JSON.stringify({ action }) }), { params: Promise.resolve({ id }) } as never);
+  return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}

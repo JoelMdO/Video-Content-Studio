@@ -15,8 +15,8 @@ export function setUploadLimit(bytes: number) {
 }
 
 export class UploadTooLargeError extends Error {
-  constructor() {
-    super("The file is larger than the 2 GB limit.");
+  constructor(message = "The file is larger than the 2 GB limit.") {
+    super(message);
   }
 }
 
@@ -66,9 +66,12 @@ export function dropFolder(projectId: string) {
   return dir;
 }
 
+export type MediaKind = "image" | "video" | "audio";
+export type MediaRole = "sketch" | "final" | "render" | "voice-take" | "voice-upload" | "voice-section";
+
 type NewMedia = {
-  projectId: string; kind: "image" | "video"; role: "sketch" | "final" | "render"; ref: string;
-  mime: string; bytes: number; source: "ai" | "upload" | "drop" | "render"; model?: string; prompt?: string; relPath: string;
+  projectId: string; kind: MediaKind; role: MediaRole; ref: string;
+  mime: string; bytes: number; source: "ai" | "upload" | "drop" | "render" | "mix"; model?: string; prompt?: string; relPath: string;
 };
 
 function insertMedia(m: NewMedia) {
@@ -81,21 +84,21 @@ function insertMedia(m: NewMedia) {
 }
 
 /** A generated file name inside media/: the client never chooses a path. */
-function newMediaName(ext: string) {
+export function newMediaName(ext: string) {
   return `${nanoid(12)}${ext}`;
 }
 
 type Info = Omit<NewMedia, "relPath" | "bytes" | "mime" | "kind"> & { ext: string };
 
 /** Writes bytes (from memory) into the project's media folder and records them. */
-export function storeBuffer(info: Info, data: Buffer, mime: string, kind: "image" | "video") {
+export function storeBuffer(info: Info, data: Buffer, mime: string, kind: MediaKind) {
   const name = newMediaName(info.ext);
   fs.writeFileSync(path.join(mediaFolder(info.projectId), name), data);
   return insertMedia({ ...info, mime, kind, bytes: data.length, relPath: `media/${name}` });
 }
 
-/** Records a file already written inside media/ (a rendered clip). */
-export function storeExisting(info: Info, full: string, mime: string, kind: "image" | "video") {
+/** Records a file already written inside media/ (a rendered clip, a mixed voiceover). */
+export function storeExisting(info: Info, full: string, mime: string, kind: MediaKind) {
   return insertMedia({ ...info, mime, kind, bytes: fs.statSync(full).size, relPath: `media/${path.basename(full)}` });
 }
 
@@ -103,14 +106,14 @@ export function storeExisting(info: Info, full: string, mime: string, kind: "ima
  * Streams an upload to disk, counting bytes as they arrive: past the limit it stops and deletes the
  * partial file (so a body without content-length cannot grow without end).
  */
-export async function storeStream(info: Info, body: ReadableStream<Uint8Array>, type: { mime: string; kind: "image" | "video" }) {
+export async function storeStream(info: Info, body: ReadableStream<Uint8Array>, type: { mime: string; kind: MediaKind }, limit = uploadLimit) {
   const name = newMediaName(info.ext);
   const full = path.join(mediaFolder(info.projectId), name);
   let bytes = 0;
   const counter = new Transform({
     transform(chunk: Buffer, _enc, cb) {
       bytes += chunk.length;
-      if (bytes > uploadLimit) cb(new UploadTooLargeError());
+      if (bytes > limit) cb(new UploadTooLargeError(limit === uploadLimit ? undefined : `The file is larger than the ${Math.round(limit / 1024 / 1024)} MB limit.`));
       else cb(null, chunk);
     },
   });
@@ -130,6 +133,23 @@ export function storeMoved(info: Info, from: string, type: { mime: string; kind:
   const to = path.join(mediaFolder(info.projectId), name);
   fs.renameSync(from, to);
   return insertMedia({ ...info, mime: type.mime, kind: type.kind, bytes: fs.statSync(to).size, relPath: `media/${name}` });
+}
+
+/** Audio uploads (a section recording, the voice reference): extension -> mime. Kept apart from shot finals. */
+export const AUDIO_TYPES: Record<string, string> = {
+  ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac",
+};
+export const MAX_AUDIO_BYTES = 500 * 1024 * 1024;
+
+/** Checks an audio upload by extension and declared type (audio/* or the browser's blank type for m4a). */
+export function validateAudioUpload(file: { name: string; type: string; size: number }) {
+  const mime = AUDIO_TYPES[path.extname(file.name).toLowerCase()];
+  if (!mime) throw new Error(`"${file.name}" is not an allowed recording. Upload wav, mp3, m4a, aac or flac.`);
+  if (file.type && !file.type.startsWith("audio/") && file.type !== "video/mp4") {
+    throw new Error(`"${file.name}" says it is "${file.type}", which is not an audio file.`);
+  }
+  if (file.size > MAX_AUDIO_BYTES) throw new Error("The recording is larger than the 500 MB limit.");
+  return { mime, kind: "audio" as const };
 }
 
 export function getMedia(projectId: string, mediaId: string) {
@@ -153,3 +173,11 @@ export function resolveMediaPath(row: Pick<MediaRow, "projectId" | "path">) {
     return null;
   }
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-23
+// Reason     : Phase 4a: audio media (sentence takes, section mixes, uploaded recordings).
+// Impact     : MediaKind gains "audio", roles voice-take/voice-upload/voice-section, source "mix"; AUDIO_TYPES and
+//              validateAudioUpload are separate from MEDIA_TYPES, so a shot's final can still only be an image or video.
+//              Review F53: storeStream takes the byte limit (500 MB for audio), counted while streaming.
