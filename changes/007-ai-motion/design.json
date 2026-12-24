@@ -385,6 +385,10 @@
     {
       "at": "2026-12-24",
       "what": "Review F99-F106: fixed (F105 recorded as CA1 for Joel)."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved CA1 and asked the lead to download the Wan 2.2 files."
     }
   ],
   "implementation": {
@@ -416,7 +420,9 @@
     {
       "id": "CA1",
       "what": "Two extra Animate route actions and one small module beyond the approved architecture: 'seed' (New seed, R13) and 'ai-status' (what ComfyUI still needs, R7), and src/lib/animate/messages.ts (the two messages the board reacts to). Also ffmpeg() in src/lib/voice/audio.ts takes an optional AbortSignal (Stop while building, F99). No new route, table, dependency or env variable.",
-      "status": "waiting for Joel"
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-24"
     }
   ],
   "review": {
