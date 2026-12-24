@@ -72,6 +72,22 @@ test("R9: asset slots board: brief and sketch, a dropped file, a checklist that 
   await expect(bar.getByRole("button", { name: "Every shot has a brief and sketch prompt" })).toBeDisabled();
   await expect(count).toHaveText(String(total));
 
+  // 005 Draw remaining sketches: a shot without a prompt is skipped and named; an unsaved prompt edit is saved and drawn from
+  const drawBar = page.getByTestId("draw-all");
+  const drawButton = drawBar.getByRole("button", { name: /^Draw remaining sketches \(\d+\)$/ });
+  const n = Number((await drawButton.textContent())!.match(/\((\d+)\)/)![1]);
+  expect(n).toBeGreaterThanOrEqual(2);
+  await page.getByTestId("slot-S02-01").getByLabel("Sketch prompt S02-01").fill("");
+  await expect(page.getByTestId("draw-all-skipped")).toContainText("S02-01");
+  await page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02").fill("a pilot's gloved hand on the throttle, close-up");
+  await drawBar.getByRole("button", { name: `Draw remaining sketches (${n - 1})` }).click();
+  await expect(page.getByTestId("draw-all-summary")).toContainText(`Done: ${n - 1} of ${n - 1} shots drawn`, { timeout: 60_000 });
+  await expect(drawBar.getByRole("button", { name: "No sketch left to draw" })).toBeDisabled();
+  await expect(page.getByTestId("slot-S01-02")).toContainText("Sketch only");
+  await expect(page.getByTestId("slot-S01-02").getByLabel("Sketch prompt S01-02")).toHaveValue("a pilot's gloved hand on the throttle, close-up");
+  await expect(page.getByTestId("slot-S02-01")).toContainText("Empty");
+  await expect(count).toHaveText(String(total)); // a sketch is not a final visual
+
   // Joel copies files into the drop folder shown on the board; one matches a shot, one does not
   const drop = (await page.getByTestId("drop-path").textContent())!;
   fs.writeFileSync(path.join(drop, "S01-01-final.png"), PNG);

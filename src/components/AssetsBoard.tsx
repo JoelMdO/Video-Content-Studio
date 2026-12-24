@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { TEMPLATES, TEMPLATE_NAMES, defaultFields, type TemplateName } from "@/remotion/templates";
 import { ASSET_TYPE_LABELS, type Assets, type AssetShot, type StepKey } from "@/lib/pipeline";
-import { generateActionFor, shotsToGenerate, useGenerateAll } from "./useGenerateAll";
-import { GenerateAllBar } from "./GenerateAllBar";
+import { generateActionFor, shotsMissingPrompt, shotsToDraw, shotsToGenerate, useGenerateAll } from "./useGenerateAll";
+import { GenerateAllBar, type BulkTexts } from "./GenerateAllBar";
 import { ComfyPanel } from "./ComfyPanel";
 import { ImageViewer } from "./ImageViewer";
 
@@ -14,6 +14,21 @@ type View = { steps: StepsMap; checklist: string[]; dropPath: string; unmatched:
 type Props = { projectId: string; data?: Assets; stale?: boolean; onSteps: (s: StepsMap) => void };
 
 const SCAN_EVERY_MS = 5000;
+
+const drawTexts = (skipped: string[], comfyReady: boolean): BulkTexts => ({
+  testId: "draw-all",
+  verb: "Drawing",
+  button: (n) => `Draw remaining sketches (${n})`,
+  empty: "No sketch left to draw",
+  hint: (
+    <>
+      {comfyReady ? "Draws each shot that has a sketch prompt but no sketch yet, one at a time. Shots with a sketch or a final are left alone." : "Start ComfyUI above to draw."}
+      {skipped.length > 0 && <span data-testid="draw-all-skipped"> No sketch prompt yet, skipped: {skipped.join(", ")}.</span>}
+    </>
+  ),
+  doneNoun: "drawn",
+  stoppedHelp: "Check that ComfyUI is running (Stop and Start it above), then try again.",
+});
 
 /** One grid per section, one card per shot, with the checklist of shots that still have no final visual. */
 export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
@@ -25,6 +40,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const [viewing, setViewing] = useState<{ src: string; alt: string } | null>(null);
   const drawAbort = useRef<AbortController | null>(null);
   const drawPending = useRef(""); // shot whose Draw button was pressed: its prompt box must not save on blur
+  const bulkPending = useRef(false); // Draw remaining sketches was pressed: it saves open edits itself, so boxes must not save on blur
   const shotsRef = useRef(data?.shots);
   useEffect(() => { shotsRef.current = data?.shots; });
   const closeViewer = useCallback(() => setViewing(null), []);
@@ -116,6 +132,60 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const markShot = useCallback((code: string) => setBusy(code ? `generate:${code}` : ""), []);
   const all = useGenerateAll(generateOne, markShot);
 
+  const drawOne = useCallback(async (code: string, signal: AbortSignal) => {
+    try {
+      apply(await api<View>(`/api/projects/${projectId}/assets`, { method: "POST", json: { action: "sketch", code }, signal }));
+    } catch (e) {
+      await post({ action: "scan" }).catch(() => {}); // show the real state after a failed or stopped shot
+      throw e;
+    }
+  }, [projectId, apply, post]);
+  const markDraw = useCallback((code: string) => setBusy(code ? `sketch:${code}` : ""), []);
+  const draw = useGenerateAll(drawOne, markDraw, "drawAll");
+  const bulkRunning = all.state.running || draw.state.running;
+
+  /** Saves every open brief and prompt edit in one request; returns the saved shots, or null when the save failed. */
+  async function saveOpenEdits(): Promise<AssetShot[] | null> {
+    const shots = data?.shots ?? [];
+    const edits = shots.flatMap((s) => {
+      const e: { code: string; brief?: string; sketchPrompt?: string } = { code: s.code };
+      if (briefs[s.code] !== undefined && briefs[s.code] !== s.brief) e.brief = briefs[s.code];
+      if (prompts[s.code] !== undefined && prompts[s.code] !== s.sketchPrompt) e.sketchPrompt = prompts[s.code];
+      return e.brief !== undefined || e.sketchPrompt !== undefined ? [e] : [];
+    });
+    if (!edits.length) return shots;
+    setBusy("save:all");
+    try {
+      const d = await post({ action: "save", edits });
+      setBriefs({});
+      setPrompts({});
+      return (d.steps.assets?.data as Assets | undefined)?.shots ?? shots;
+    } catch (e) {
+      setError((e as Error).message);
+      return null;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  /** Saves open edits, then draws every shot that still needs a sketch, from the saved shots. */
+  async function drawRemaining() {
+    bulkPending.current = false;
+    setError("");
+    const shots = await saveOpenEdits();
+    if (shots) draw.start(shotsToDraw(shots));
+  }
+
+  /** Draw remaining sketches pressed: boxes skip their blur-save. If the press ends without a click, save the edits here. */
+  function bulkPressed() {
+    bulkPending.current = true;
+    window.addEventListener("pointerup", () => setTimeout(() => {
+      if (!bulkPending.current) return; // the click ran drawRemaining
+      bulkPending.current = false;
+      saveOpenEdits();
+    }, 0), { once: true });
+  }
+
   async function upload(code: string, file: File) {
     setError("");
     setBusy(`upload:${code}`);
@@ -203,6 +273,16 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
         onStop={all.stop}
         onDismiss={all.dismiss}
       />
+      <GenerateAllBar
+        todo={shotsToDraw(data.shots.map((s) => (prompts[s.code] !== undefined ? { ...s, sketchPrompt: prompts[s.code] } : s)))}
+        state={draw.state}
+        disabled={!!busy || !!view?.approved || !comfyReady}
+        onPointerDown={bulkPressed}
+        onStart={() => { drawRemaining(); }}
+        onStop={draw.stop}
+        onDismiss={draw.dismiss}
+        texts={drawTexts(shotsMissingPrompt(data.shots.map((s) => (prompts[s.code] !== undefined ? { ...s, sketchPrompt: prompts[s.code] } : s))), comfyReady)}
+      />
 
       {[...sections.entries()].map(([i, shots]) => (
         <section key={i} aria-label={`Section ${i + 1}: ${shots[0].sectionTitle}`}>
@@ -252,9 +332,10 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                   <div>
                     <label className="label">Brief</label>
                     <textarea
-                      className="field h-24 text-xs" aria-label={`Brief ${shot.code}`} value={text} disabled={all.state.running}
+                      className="field h-24 text-xs" aria-label={`Brief ${shot.code}`} value={text} disabled={bulkRunning}
                       onChange={(e) => setBriefs({ ...briefs, [shot.code]: e.target.value })}
                       onBlur={() => {
+                        if (bulkPending.current) return; // Draw remaining sketches saves this edit itself
                         if (briefs[shot.code] === undefined || briefs[shot.code] === shot.brief) return;
                         const brief = briefs[shot.code];
                         run(`save:${shot.code}`, { action: "save", edits: [{ code: shot.code, brief }] }).then(() => setBriefs((b) => Object.fromEntries(Object.entries(b).filter(([k]) => k !== shot.code))));
@@ -269,8 +350,9 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                         placeholder="Generate drafts this. Main subject first, then action, framing and background. English, no colours or text."
                         value={prompts[shot.code] ?? shot.sketchPrompt}
                         onChange={(e) => setPrompts({ ...prompts, [shot.code]: e.target.value })}
-                        disabled={all.state.running}
+                        disabled={bulkRunning}
                         onBlur={() => {
+                          if (bulkPending.current) return; // Draw remaining sketches saves this edit itself
                           const edited = prompts[shot.code];
                           if (edited === undefined || busy.startsWith(`sketch:${shot.code}`)) return;
                           // Draw sketch was pressed: it saves this edit itself (a save here would disable the button mid-click).
@@ -285,7 +367,9 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
                         {busy === `sketch:${shot.code}` ? (
                           <>
                             <span className="text-xs text-stone-600">Drawing… {elapsed}s</span>
-                            <button className="btn-ghost" onClick={() => drawAbort.current?.abort()}>Cancel</button>
+                            {draw.state.running
+                              ? <button className="btn-ghost" onClick={draw.stop} disabled={draw.state.stopping}>Stop</button>
+                              : <button className="btn-ghost" onClick={() => drawAbort.current?.abort()}>Cancel</button>}
                           </>
                         ) : (
                           <button
@@ -377,5 +461,8 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
 //              Joel: Generate asks before replacing a sketch prompt he edited (saved or still being typed).
 //              Review F36-F38, F44: Generate all only drafts the prompt of a shot that has a brief; a pointer-down flag keeps the
 //              Draw click from being lost in Safari, and an unclicked Draw saves the edit; text boxes are locked during Generate all.
+//              005 (2026-12-24): "Draw remaining sketches" bar under Generate all: saves open edits, then draws every shot with a
+//              prompt and no sketch/final/clip, one at a time through the same runner; boxes lock during either run; a card's
+//              Cancel becomes Stop (the whole run) while it runs.
 // Impact     : Generate and Generate all draft brief + sketch prompt only (no ComfyUI needed). Draw sketch saves an unsaved prompt
 //              edit, then calls the "sketch" action; it is disabled until ComfyUI runs with the model (always ready when images are mocked).

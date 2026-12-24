@@ -83,7 +83,7 @@
       {
         "id": "comfy",
         "name": "ComfyUI on 127.0.0.1:8188 (unchanged)",
-        "path": "src/lib/comfy.ts",
+        "path": "src/lib/assets/comfy.ts",
         "layer": "external",
         "status": "unchanged"
       }
@@ -137,7 +137,7 @@
         "R5"
       ],
       "group": 1,
-      "done": false
+      "done": true
     },
     {
       "id": "T2",
@@ -148,7 +148,7 @@
         "R7"
       ],
       "group": 2,
-      "done": false
+      "done": true
     }
   ],
   "test_plan": {
@@ -178,6 +178,26 @@
     {
       "at": "2026-12-24",
       "what": "Joel approved ('approved, go ahead with 005 and the Animate brief'). Implementation starts."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "T1-T2 implemented with tests; all checks green. Also fixed a stale README line (Generate all does not need ComfyUI)."
     }
-  ]
+  ],
+  "implementation": {
+    "files": [
+      "src/components/useGenerateAll.ts (shotsToDraw, shotsMissingPrompt, log tag)",
+      "src/components/GenerateAllBar.tsx (texts as a prop, onPointerDown)",
+      "src/components/AssetsBoard.tsx (Draw remaining sketches bar, save open edits first, locks, card Stop)",
+      "README.md",
+      "tests/draw-remaining.int.test.ts (new)",
+      "e2e/assets.spec.ts"
+    ],
+    "checks": {
+      "typecheck": "pass",
+      "lint": "pass",
+      "vitest": "89 passed",
+      "playwright": "4 passed"
+    }
+  }
 }
