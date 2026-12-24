@@ -97,8 +97,13 @@ describe("stale inputs (F51)", () => {
     expect((await exportAction(id, "export")).json.error).toContain("reopen the voiceover and approve it again");
     await voiceover(id, { action: "unapprove" });
     expect((await voiceover(id, { action: "approve" })).status).toBe(200);
-    expect((await exportAction(id, "export")).json.error).toContain("Approve Animate first"); // 006
-    await approveAnimate(id);
+    // 006: Animate is optional: without it the package uses the stills; in progress, the report says so
+    expect((await exportAction(id, "export")).status).toBe(200);
+    expect((await animate(id, { action: "start" })).status).toBe(200);
+    const inProgress = await exportAction(id, "export");
+    expect(inProgress.status).toBe(200);
+    expect(inProgress.json.report.join("\n")).toContain("Animate is not approved yet: every shot uses its still");
+    expect((await animate(id, { action: "approve" })).status).toBe(200);
     expect((await exportAction(id, "export")).status).toBe(200);
     // 006: the voiceover approved again after Animate: export waits for Animate to be rebuilt
     await voiceover(id, { action: "unapprove" });

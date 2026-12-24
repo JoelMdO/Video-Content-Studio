@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db, schema } from "../db";
@@ -83,6 +83,26 @@ export function saveMoves(projectId: string, edits: z.infer<typeof MoveEditsSche
   updateEntries(projectId, patches);
 }
 
+/** Review F93: depth maps and renders take minutes; refuse them up front while Animate is approved. */
+function requireDraft(projectId: string) {
+  if (current(projectId).status === "approved") throw new Error("Animate is approved: reopen it to change a move.");
+}
+
+/** Links new media to an entry; if that fails (Animate approved meanwhile, shot gone), the unused file and row are removed. */
+function linkOrDiscard(projectId: string, mediaId: string, link: () => void) {
+  try {
+    link();
+  } catch (err) {
+    const row = getMedia(projectId, mediaId);
+    const file = row ? resolveMediaPath(row) : null;
+    if (file) fs.rmSync(file, { force: true });
+    db.delete(schema.media).where(eq(schema.media.id, mediaId)).run();
+    throw err;
+  }
+}
+
+const stoppedClip = (code: string) => new Error(`Stopped: the clip of ${code} was cancelled.`);
+
 function entryOf(projectId: string, code: string) {
   const e = current(projectId).data.shots.find((x) => x.code === code);
   if (!e) throw new Error(`Shot ${code} has no still to animate.`);
@@ -102,9 +122,11 @@ function stillFile(projectId: string, mediaId: string) {
  */
 export async function makeDepth(projectId: string, code: string, signal?: AbortSignal) {
   inputs(projectId);
+  requireDraft(projectId);
   const e = entryOf(projectId, code);
   const { row, file } = stillFile(projectId, e.stillId);
-  const depth = await makeDepthImage({ data: fs.readFileSync(file), mime: row.mime, name: `studio-${code}${path.extname(file)}` }, signal);
+  // a name of its own, so two depth jobs never read each other's still in ComfyUI's input folder (review F92)
+  const depth = await makeDepthImage({ data: fs.readFileSync(file), mime: row.mime, name: `studio-depth-${nanoid(10)}${path.extname(file)}` }, signal);
   const tmp = path.join(os.tmpdir(), `studio-depth-${nanoid(8)}.png`);
   const out = path.join(mediaFolder(projectId), `${nanoid(12)}.png`);
   try {
@@ -120,18 +142,25 @@ export async function makeDepth(projectId: string, code: string, signal?: AbortS
   const depthId = storeExisting({ projectId, role: "depth", ref: code, source: "ai", ext: ".png", model: depth.model }, out, "image/png", "image");
   console.log("[animate] depth project=%s shot=%s", projectId, code);
   // the still may have changed while ComfyUI worked: only link a map made from the entry's current still
-  updateEntries(projectId, { [code]: (x) => (x.stillId === e.stillId ? { ...x, depthId, depthFor: e.stillId } : x) });
+  linkOrDiscard(projectId, depthId, () => updateEntries(projectId, { [code]: (x) => (x.stillId === e.stillId ? { ...x, depthId, depthFor: e.stillId } : x) }));
 }
 
 /** Serves only the given files, on the loopback, under a random path, for the length of one render. */
 async function serveFiles(files: Record<string, { file: string; mime: string }>) {
   const token = randomBytes(16).toString("hex");
+  const byName = new Map(Object.entries(files));
   const server = http.createServer((req, res) => {
-    const name = (req.url ?? "").split("?")[0].replace(`/${token}/`, "");
-    const f = req.url?.startsWith(`/${token}/`) ? files[name] : undefined;
-    if (!f) { res.writeHead(404).end(); return; }
-    res.writeHead(200, { "Content-Type": f.mime, "Content-Length": fs.statSync(f.file).size });
-    fs.createReadStream(f.file).pipe(res);
+    try {
+      const url = (req.url ?? "").split("?")[0];
+      const f = url.startsWith(`/${token}/`) ? byName.get(url.slice(token.length + 2)) : undefined;
+      if (!f) { res.writeHead(404).end(); return; }
+      // Chrome fetches CSS mask images in CORS mode (review F88); the random path keeps the files private
+      res.writeHead(200, { "Content-Type": f.mime, "Content-Length": fs.statSync(f.file).size, "Access-Control-Allow-Origin": "*" });
+      fs.createReadStream(f.file).on("error", () => res.destroy()).pipe(res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
@@ -144,6 +173,7 @@ async function serveFiles(files: Record<string, { file: string; mime: string }>)
  */
 export async function renderMove(projectId: string, code: string, signal?: AbortSignal) {
   const { shots, fitted } = inputs(projectId);
+  requireDraft(projectId);
   let e = entryOf(projectId, code);
   if (e.preset === "none") throw new Error(`Shot ${code} has no move: pick one first.`);
   const media = mediaOf([...shots.flatMap((s) => [s.finalId, s.renderId])]);
@@ -155,6 +185,7 @@ export async function renderMove(projectId: string, code: string, signal?: Abort
     state = entryStates(current(projectId).data, shots, media, fitted)[code];
   }
   if (!readyToRender(e, state)) throw new Error(`Shot ${code} cannot be rendered yet: its depth map is missing.`);
+  if (signal?.aborted) throw stoppedClip(code);
 
   const still = stillFile(projectId, e.stillId);
   const mask = needsDepth(e.preset) && e.depthId ? stillFile(projectId, e.depthId) : undefined;
@@ -164,31 +195,37 @@ export async function renderMove(projectId: string, code: string, signal?: Abort
   });
   const durationSec = state.frames / FPS;
   const props = {
-    durationSec, src: files.url(`still${path.extname(still.file)}`), ...(mask ? { maskSrc: files.url("mask.png") } : {}),
+    durationSec, slotFrames: state.slotFrames, src: files.url(`still${path.extname(still.file)}`), ...(mask ? { maskSrc: files.url("mask.png") } : {}),
     preset: e.preset, intensity: e.intensity, focus: e.focus,
   };
   const out = path.join(mediaFolder(projectId), `${nanoid(12)}.mov`);
   const started = Date.now();
+  const { makeCancelSignal } = await import("@remotion/renderer");
+  const { cancelSignal, cancel } = makeCancelSignal();
+  // listening from the start: a Stop during the bundle, the Chrome copy or selectComposition is not lost (review F87)
+  const onAbort = () => cancel();
+  signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    const { ensureBrowser, selectComposition, renderMedia, makeCancelSignal } = await import("@remotion/renderer");
+    const { ensureBrowser, selectComposition, renderMedia } = await import("@remotion/renderer");
     const browserExecutable = await chromeExecutable(ensureBrowser);
     const url = await serveUrl();
     const composition = await selectComposition({ serveUrl: url, id: "move", inputProps: props, browserExecutable });
     if (composition.durationInFrames !== state.frames) throw new Error("the move did not take the shot's length");
-    const { cancelSignal, cancel } = makeCancelSignal();
-    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) throw stoppedClip(code);
     await renderMedia({
       composition, serveUrl: url, inputProps: props, outputLocation: out, browserExecutable, cancelSignal,
       codec: "prores", proResProfile: "hq", pixelFormat: "yuv422p10le", imageFormat: "jpeg", jpegQuality: 95, logLevel: "error",
     });
+    if (signal?.aborted) throw stoppedClip(code);
     const probe = await probeClip(out);
     if (probe.codec !== "prores" || !/hq/i.test(probe.profile)) throw new Error(`the clip is ${probe.codec} ${probe.profile}, not ProRes 422 HQ`);
   } catch (err) {
     fs.rmSync(out, { force: true });
-    if (signal?.aborted) throw new Error(`Stopped: the clip of ${code} was cancelled.`);
+    if (signal?.aborted) throw stoppedClip(code);
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`Remotion render failed: ${/^step /.test(msg) ? msg : `step render: ${msg}`}`);
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     await files.close();
   }
   const clipId = storeExisting(
@@ -197,7 +234,7 @@ export async function renderMove(projectId: string, code: string, signal?: Abort
   );
   console.log("[animate] render project=%s shot=%s preset=%s frames=%d ms=%d", projectId, code, e.preset, state.frames, Date.now() - started);
   const rendered = e;
-  updateEntries(projectId, { [code]: (x) => ({ ...x, clipId, clipKey: clipKeyOf(rendered, state.frames) }) });
+  linkOrDiscard(projectId, clipId, () => updateEntries(projectId, { [code]: (x) => ({ ...x, clipId, clipKey: clipKeyOf(rendered, state.frames) }) }));
 }
 
 /** What the board needs after any action. */
@@ -223,3 +260,6 @@ export function animateView(projectId: string) {
 // Reason     : 006 Animate R1-R7: gates, entries per still shot, moves, depth masks (ComfyUI + ffmpeg) and ProRes 422 HQ renders
 //              with Remotion (files served to its Chrome on the loopback under a random path, for one render only).
 // Impact     : New module; writes only the "animate" step and media rows with roles "depth" and "motion".
+//              Review F87-F94: Stop is heard from the start of a render; the mask is served with CORS; ComfyUI uploads get a
+//              name of their own; depth and render refuse an approved Animate up front and remove unlinked files; the file
+//              server only knows its own names and survives a vanished file.

@@ -4,7 +4,7 @@ import { FPS, HEIGHT, TEMPLATE_NAMES, WIDTH, framesFor, type TemplateName } from
 import { TEMPLATE_COMPONENTS, type TemplateProps } from "./Compositions";
 import { MoveComposition, type MoveProps } from "./Move";
 
-const MOVE_DEFAULTS: MoveProps = { durationSec: 3, src: "", preset: "push-in", intensity: "subtle", focus: { x: 0.5, y: 0.5 } };
+const MOVE_DEFAULTS: MoveProps = { durationSec: 3, slotFrames: 60, src: "", preset: "push-in", intensity: "subtle", focus: { x: 0.5, y: 0.5 } };
 
 const DEFAULTS: Record<TemplateName, TemplateProps> = {
   "title-card": { durationSec: 3, fields: { title: "Title", subtitle: "Subtitle" } },

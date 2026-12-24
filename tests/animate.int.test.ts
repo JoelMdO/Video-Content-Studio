@@ -10,7 +10,7 @@ import { projectDir } from "@/lib/config";
 import { DEPTH_NODE } from "@/lib/assets/comfy";
 import { buildAnimate, clipKeyOf, entryStates } from "@/lib/animate/rules";
 import type { AssetShot } from "@/lib/pipeline";
-import { animate, exportAction, history, projectWithApprovedAssets, projectWithApprovedVoiceover } from "./helpers";
+import { animate, exportAction, history, projectWithApprovedAssets, projectWithApprovedVoiceover, uploadRaw, voiceover } from "./helpers";
 
 const ENV_PATH = `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "animate-test-"));
@@ -23,7 +23,7 @@ function fixture(name: string, filter = "testsrc=size=320x180:rate=30:duration=1
   return out;
 }
 const png = (name: string) => ({ name, type: "image/png", body: fs.readFileSync(fixture(name)) });
-const probe = (file: string) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,profile,pix_fmt,width,height,nb_frames:format=duration", "-of", "json", file], { env: { ...process.env, PATH: ENV_PATH } }).toString());
+const probe = (file: string) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,profile,pix_fmt,width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", file], { env: { ...process.env, PATH: ENV_PATH } }).toString());
 /** Mean brightness (0-255) of one frame of a clip: a clip that lost its still would be black. */
 const brightness = (file: string, at = 0.5) => {
   const rgb = execFileSync("ffmpeg", ["-v", "error", "-ss", String(at), "-i", file, "-frames:v", "1", "-vf", "scale=64:36", "-f", "rawvideo", "-pix_fmt", "gray", "-"], { env: { ...process.env, PATH: ENV_PATH } });
@@ -40,8 +40,8 @@ afterEach(() => {
 });
 
 /** A fake ComfyUI that knows (or not) the depth node and returns a grey depth map. Records what it was sent. */
-async function fakeComfy({ depthNode = true } = {}) {
-  const depthPng = fs.readFileSync(fixture("depth.png", "color=c=gray:size=320x180"));
+async function fakeComfy({ depthNode = true, depth = "color=c=gray:size=320x180" } = {}) {
+  const depthPng = fs.readFileSync(fixture(`depth-${depth.replace(/\W+/g, "-")}.png`, depth));
   const seen: { uploads: number; workflow?: Record<string, { class_type: string; inputs: Record<string, unknown> }> } = { uploads: 0 };
   const server = http.createServer((req, res) => {
     const url = req.url ?? "";
@@ -60,7 +60,12 @@ async function fakeComfy({ depthNode = true } = {}) {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   process.env.AI_PROVIDER = "ollama"; // images are not mocked: the fake ComfyUI is called
   process.env.COMFYUI_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { seen, close: () => new Promise((r) => server.close(r)) };
+  const restore = () => {
+    for (const k of ["AI_PROVIDER", "COMFYUI_URL"]) {
+      if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k];
+    }
+  };
+  return { seen, close: () => new Promise((r) => { restore(); server.close(r); }) };
 }
 
 describe("006 Animate gates and entries", () => {
@@ -71,6 +76,24 @@ describe("006 Animate gates and entries", () => {
       expect(r.status, JSON.stringify(body)).toBe(400);
       expect(r.json.error).toContain("Approve the voiceover first");
     }
+  });
+
+  it("R1: refuses Animate while the visual assets are reopened", async () => {
+    const id = await projectWithApprovedVoiceover();
+    expect((await animate(id, { action: "start" })).status).toBe(200);
+    const { POST } = await import("@/app/api/projects/[id]/assets/route");
+    await POST(new Request("http://test/api", { method: "POST", body: JSON.stringify({ action: "unapprove" }) }), { params: Promise.resolve({ id }) } as never);
+    for (const body of [{ action: "start" }, { action: "render", code: "S01-01" }, { action: "approve" }]) {
+      expect((await animate(id, body)).json.error, JSON.stringify(body)).toContain("Approve the visual assets first");
+    }
+  });
+
+  it("depth maps and renders are refused from another site (they keep the Mac busy)", async () => {
+    const id = await projectWithApprovedVoiceover();
+    await animate(id, { action: "start" });
+    const { POST } = await import("@/app/api/projects/[id]/animate/route");
+    const res = await POST(new Request("http://localhost:3000/api", { method: "POST", headers: { origin: "https://evil.example", host: "localhost:3000" }, body: JSON.stringify({ action: "render", code: "S01-01" }) }), { params: Promise.resolve({ id }) } as never);
+    expect(res.status).toBe(403);
   });
 
   it("R2: one entry per still shot, all on 'none'; a video final is listed as already moving", async () => {
@@ -93,7 +116,7 @@ describe("006 Animate gates and entries", () => {
     const e = { ...first.shots[0], preset: "push-in" as const, depthId: "d", depthFor: "still-1", clipId: "c", clipKey: "" };
     e.clipKey = clipKeyOf(e, 150);
     const anim = { shots: [e], moving: [] };
-    expect(entryStates(anim, [shot], media, { "S01-01": 4 })["S01-01"]).toEqual({ frames: 150, clipFresh: true, hasDepth: true, stillChanged: false });
+    expect(entryStates(anim, [shot], media, { "S01-01": 4 })["S01-01"]).toEqual({ frames: 150, slotFrames: 120, clipFresh: true, hasDepth: true, stillChanged: false });
     expect(entryStates(anim, [shot], media, { "S01-01": 4.5 })["S01-01"].clipFresh).toBe(false); // the voiceover refit it
     expect(entryStates({ ...anim, shots: [{ ...e, intensity: "strong" }] }, [shot], media, { "S01-01": 4 })["S01-01"].clipFresh).toBe(false);
     const replaced = { ...shot, finalId: "still-2" };
@@ -186,7 +209,8 @@ describe("006 render and export", () => {
     expect(v.codec_name).toBe("prores");
     expect(v.profile).toMatch(/HQ/i);
     expect([v.width, v.height]).toEqual([1920, 1080]);
-    expect(Number(v.nb_frames)).toBe(Math.round((fitted + 1) * 30));
+    expect(v.r_frame_rate).toBe("30/1");
+    expect(Number(v.nb_frames)).toBe(Math.round(fitted * 30) + 30);
     expect(r.json.states["S01-01"].clipFresh).toBe(true);
     expect(brightness(path.join(projectDir(id), row.path))).toBeGreaterThan(30); // the still is in the picture
 
@@ -205,5 +229,59 @@ describe("006 render and export", () => {
     expect(files).toContain("S02-01.png");
     const xml = fs.readFileSync(path.join(ex.json.folder, "timeline.fcpxml"), "utf8");
     expect(xml).toContain("S01-01.mov");
+
+    // R8 end to end: a new final for S01-01 makes its clip stale after the rebuild, and approval waits for a new render
+    const { POST: assetsPost } = await import("@/app/api/projects/[id]/assets/route");
+    const assetsAct = (action: string) => assetsPost(new Request("http://test/api", { method: "POST", body: JSON.stringify({ action }) }), { params: Promise.resolve({ id }) } as never);
+    expect((await animate(id, { action: "unapprove" })).status).toBe(200);
+    await assetsAct("unapprove");
+    expect((await uploadRaw(id, png("still4.png"), "S01-01")).status).toBe(200);
+    expect((await assetsAct("approve")).status).toBe(200);
+    await voiceover(id, { action: "unapprove" });
+    expect((await voiceover(id, { action: "approve" })).status).toBe(200);
+    expect((await animate(id, { action: "approve" })).json.error).toContain("Rebuild from assets");
+    const rebuilt = await animate(id, { action: "start" });
+    expect(rebuilt.json.states["S01-01"]).toMatchObject({ clipFresh: false, stillChanged: false });
+    expect((await animate(id, { action: "approve" })).json.error).toContain("no up-to-date clip: S01-01");
+  }, 300_000);
+
+  it("R7: Stop during a render cancels it: no clip is stored or linked", async () => {
+    const id = await projectWithApprovedVoiceover({ "S01-01": png("still5.png") });
+    await animate(id, { action: "start" });
+    await animate(id, { action: "save", edits: [{ code: "S01-01", preset: "pan-right" }] });
+    const motionRows = () => db.select().from(schema.media).all().filter((m) => m.projectId === id && m.role === "motion").length;
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 300);
+    const r = await animate(id, { action: "render", code: "S01-01" }, ctrl.signal);
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain("Stopped: the clip of S01-01 was cancelled");
+    expect((await latest(id)).data.shots.find((x: { code: string }) => x.code === "S01-01").clipId).toBeUndefined();
+    expect(motionRows()).toBe(0);
+    const already = new AbortController();
+    already.abort();
+    expect((await animate(id, { action: "render", code: "S01-01" }, already.signal)).json.error).toContain("Stopped");
+  }, 120_000);
+
+  it("R4 + R7: the depth mask really moves the near part (a black mask and a half-white mask give different pictures)", async () => {
+    const lastFrame = async (depth: string) => {
+      const id = await projectWithApprovedVoiceover({ "S01-01": png(`still-${depth.length}.png`) });
+      await animate(id, { action: "start" });
+      await animate(id, { action: "save", edits: [{ code: "S01-01", preset: "parallax", intensity: "strong" }] });
+      const comfy = await fakeComfy({ depth });
+      try {
+        const r = await animate(id, { action: "render", code: "S01-01" });
+        expect(r.status, r.json.error).toBe(200);
+      } finally {
+        await comfy.close();
+      }
+      const clip = (await latest(id)).data.shots.find((x: { code: string }) => x.code === "S01-01").clipId;
+      const file = path.join(projectDir(id), mediaRow(clip).path);
+      return execFileSync("ffmpeg", ["-v", "error", "-sseof", "-0.1", "-i", file, "-frames:v", "1", "-vf", "scale=64:36", "-f", "rawvideo", "-pix_fmt", "gray", "-"], { env: { ...process.env, PATH: ENV_PATH } });
+    };
+    const flat = await lastFrame("color=c=black:size=320x180");
+    const near = await lastFrame("color=c=black:size=320x180,drawbox=x=0:y=0:w=160:h=180:color=white:t=fill");
+    let diff = 0;
+    for (let i = 0; i < flat.length; i++) diff += Math.abs(flat[i] - near[i]);
+    expect(diff / flat.length).toBeGreaterThan(2);
   }, 300_000);
 });

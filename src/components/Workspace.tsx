@@ -70,7 +70,8 @@ export function Workspace() {
   }, [started]);
 
   const idx = ALL_STEPS.findIndex((s) => s.key === active);
-  const prevKey = idx > 0 ? ALL_STEPS[idx - 1].key : null;
+  // 006: Animate is optional, so the package unlocks from the approved voiceover
+  const prevKey = active === "export" ? "voiceover" : idx > 0 ? ALL_STEPS[idx - 1].key : null;
   const unlocked = !prevKey || steps[prevKey]?.status === "approved";
   const meta = ALL_STEPS[idx];
 
@@ -165,7 +166,7 @@ export function Workspace() {
               {group.steps.map((s) => {
                 const st = steps[s.key];
                 const i = ALL_STEPS.findIndex((x) => x.key === s.key);
-                const prev = i > 0 ? steps[ALL_STEPS[i - 1].key] : undefined;
+                const prev = s.key === "export" ? steps.voiceover : i > 0 ? steps[ALL_STEPS[i - 1].key] : undefined;
                 const open = i === 0 || prev?.status === "approved";
                 return (
                   <li key={s.key}>
@@ -279,4 +280,5 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
 //              Review F73: while a section is retranslated the editor is read-only and Save / Approve wait.
 //              004 R11: Retranslate on each section of a Spanish version's draft script (unsaved edits saved first).
 //              004 R10: the header links a Spanish version and its English project; the package page gets the language and links.
-//              006 (2026-12-24): the Animate step shows the Animate board (a board step: no Save edits).
+//              006 (2026-12-24): the Animate step shows the Animate board (a board step: no Save edits); the package step
+//              unlocks from the approved voiceover, as Animate is optional (review F86).

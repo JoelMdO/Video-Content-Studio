@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { inArray } from "drizzle-orm";
 import { db, schema } from "../db";
 import { projectDir } from "../config";
-import { getAssetsStep, getProject, getStep, getSteps, requireApprovedAnimate, requireApprovedAssets, requireApprovedVoiceover, saveStep } from "../projects";
+import { getAssetsStep, getProject, getStep, getSteps, requireApprovedAssets, requireApprovedVoiceover, saveStep } from "../projects";
 import { currentVisual } from "../assets";
 import { resolveMediaPath } from "../assets/media";
 import { FPS } from "../voice/fit";
@@ -38,10 +38,11 @@ export async function exportPackage(projectId: string) {
   requireApprovedVoiceover(projectId);
   // R1: the assets were approved again after the voiceover: the fitted lengths may no longer match the shots
   if (getSteps(projectId).voiceover?.stale) throw new Error("The visual assets changed after the voiceover was approved: reopen the voiceover and approve it again to refit the shots.");
-  // 006 R10: the approved camera moves replace their stills
-  requireApprovedAnimate(projectId);
-  if (getSteps(projectId).animate?.stale) throw new Error("The voiceover was approved again after Animate: reopen Animate, rebuild it from the assets and approve it again.");
-  const clips = new Map(getStep(projectId, "animate")!.data.shots.filter((e) => e.preset !== "none" && e.clipId).map((e) => [e.code, e.clipId!]));
+  // 006 R10: the camera moves of an approved Animate replace their stills; until Animate is approved the stills are used
+  const anim = getStep(projectId, "animate");
+  const animApproved = anim?.status === "approved";
+  if (animApproved && getSteps(projectId).animate?.stale) throw new Error("The voiceover was approved again after Animate: reopen Animate, rebuild it from the assets and approve it again.");
+  const clips = new Map(animApproved ? anim.data.shots.filter((e) => e.preset !== "none" && e.clipId).map((e) => [e.code, e.clipId!]) : []);
   const project = getProject(projectId)!;
   const vo = getStep(projectId, "voiceover")!.data;
   const shots = getAssetsStep(projectId)!.data.shots;
@@ -59,6 +60,7 @@ export async function exportPackage(projectId: string) {
   fs.mkdirSync(path.join(folder, "audio"), { recursive: true });
 
   const report: string[] = [];
+  if (anim && !animApproved) report.push("Animate is not approved yet: every shot uses its still. Approve Animate and export again to use the clips.");
   const timelineShots: TimelineShot[] = [];
   const timelineAudio: TimelineAudio[] = [];
   let sectionStart = 0;
@@ -140,5 +142,6 @@ export function revealPackage(projectId: string) {
 // Date       : 2026-12-23
 // Reason     : Phase 4a R10, R11, R13: the DaVinci Resolve package and "Show in Finder".
 // Impact     : New module. Writes only inside the project's export/ folder; records the "export" step.
-//              006 (2026-12-24) R10: needs Animate approved and up to date; a shot with a move uses its clip (it runs 1 s past
-//              the slot, the timeline takes the slot's length); shots on "None" keep their still.
+//              006 (2026-12-24) R10: with Animate approved (and up to date) a shot with a move uses its clip (it runs 1 s past
+//              the slot, the timeline takes the slot's length); shots on "None", and every shot before Animate is approved, keep
+//              their still (the report says so when Animate is in progress).

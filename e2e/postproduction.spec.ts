@@ -52,8 +52,11 @@ test("Phase 4a: voiceover takes, re-take, approval, and the DaVinci package", as
     const box = (await frame.boundingBox())!;
     await frame.click({ position: { x: box.width * 0.25, y: box.height * 0.75 } });
     await expect(page.getByTestId("move-focus-S01-01")).toHaveAttribute("style", /left: 25%; top: 75%/);
+    const still = frame.locator("img").first();
+    const before = await still.getAttribute("style");
     await page.getByTestId("move-S01-01").getByRole("button", { name: /^Preview/ }).click();
     await expect(page.getByTestId("move-previewing-S01-01")).toBeVisible();
+    await expect.poll(() => still.getAttribute("style")).not.toBe(before); // the picture moves
     await expect(page.getByTestId("move-previewing-S01-01")).toBeHidden({ timeout: 30_000 });
   });
 

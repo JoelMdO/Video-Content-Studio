@@ -10,7 +10,7 @@ import { FPS } from "@/remotion/templates";
 import type { Animate, AnimateShot, StepKey } from "@/lib/pipeline";
 
 type StepsMap = Partial<Record<StepKey, { step: StepKey; version: number; status: "draft" | "approved"; data: unknown; source: string; model: string | null; createdAt: number; stale: boolean }>>;
-type EntryState = { frames: number; clipFresh: boolean; hasDepth: boolean; stillChanged: boolean };
+type EntryState = { frames: number; slotFrames: number; clipFresh: boolean; hasDepth: boolean; stillChanged: boolean };
 type View = { steps: StepsMap; approved: boolean; states: Record<string, EntryState>; blockers: string[]; media: Record<string, { kind: string }> };
 type Props = { projectId: string; data?: Animate; approved: boolean; stale?: boolean; onSteps: (s: StepsMap) => void };
 
@@ -151,7 +151,7 @@ function MoveCard({ entry: e, state, still, mask, clip, busy, elapsed, locked, c
   const raf = useRef(0);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   const depthMove = needsDepth(e.preset);
-  const seconds = (state?.frames ?? FPS) / FPS;
+  const seconds = (state?.slotFrames ?? FPS) / FPS; // the move plays over the slot; the clip's extra second only holds the end
 
   /** R6: plays the move over the still in the browser, at the clip's length, with the same maths as the render. */
   function preview() {
@@ -195,7 +195,7 @@ function MoveCard({ entry: e, state, still, mask, clip, busy, elapsed, locked, c
           <span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-500 shadow"
             style={{ left: `${e.focus.x * 100}%`, top: `${e.focus.y * 100}%` }} data-testid={`move-focus-${e.code}`} />
         )}
-        {t !== null && <span className="absolute bottom-1 right-2 text-xs text-white/80" data-testid={`move-previewing-${e.code}`}>Preview</span>}
+        {t !== null && <span className="absolute bottom-1 right-2 text-xs text-white/80" data-testid={`move-previewing-${e.code}`}>Preview {(t * seconds).toFixed(1)} s</span>}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="text-xs">
@@ -235,4 +235,5 @@ function MoveCard({ entry: e, state, still, mask, clip, busy, elapsed, locked, c
 // Date       : 2026-12-24
 // Reason     : 006 Animate R3-R7: move, intensity and focus point per still shot, a depth map for depth moves, a browser
 //              preview with the render's own maths (MoveFrame + moveAt), Render clip and Render all with Stop.
+//              Review F89: the preview plays over the slot's length, like the move in the clip.
 // Impact     : New component, shown by Workspace for the "animate" step; calls /api/projects/[id]/animate only.

@@ -3,9 +3,14 @@ import { currentVisual } from "../assets/visual";
 import { framesFor } from "../../remotion/templates";
 import { HANDLE_SEC, needsDepth } from "../../remotion/motion";
 
-/** Frames of a shot's clip: its fitted length (from the approved voiceover) plus the handle. */
+/** Frames of a shot's slot on the timeline: its fitted length (from the approved voiceover). */
+export function slotFrames(shot: Pick<AssetShot, "code" | "durationSec">, fitted: Record<string, number>) {
+  return framesFor(fitted[shot.code] ?? shot.durationSec);
+}
+
+/** Frames of a shot's clip: its slot plus the handle (the move ends with the slot and holds during the handle). */
 export function clipFrames(shot: Pick<AssetShot, "code" | "durationSec">, fitted: Record<string, number>) {
-  return framesFor((fitted[shot.code] ?? shot.durationSec) + HANDLE_SEC);
+  return slotFrames(shot, fitted) + framesFor(HANDLE_SEC);
 }
 
 /** What a clip is rendered from: when any of it changes, the clip is stale (R8). */
@@ -46,7 +51,7 @@ export function buildAnimate(shots: AssetShot[], media: Media, previous?: Animat
   return out;
 }
 
-export type EntryState = { frames: number; clipFresh: boolean; hasDepth: boolean; stillChanged: boolean };
+export type EntryState = { frames: number; slotFrames: number; clipFresh: boolean; hasDepth: boolean; stillChanged: boolean };
 
 /** The state of each entry against the current assets and voiceover. */
 export function entryStates(animate: Animate, shots: AssetShot[], media: Media, fitted: Record<string, number>) {
@@ -59,6 +64,7 @@ export function entryStates(animate: Animate, shots: AssetShot[], media: Media, 
     const frames = shot ? clipFrames(shot, fitted) : 0;
     out[e.code] = {
       frames,
+      slotFrames: shot ? slotFrames(shot, fitted) : 0,
       clipFresh: !!e.clipId && e.clipKey === clipKeyOf(e, frames),
       hasDepth: !!e.depthId && e.depthFor === e.stillId,
       stillChanged: !shot || visual?.mediaId !== e.stillId,
@@ -87,3 +93,4 @@ export const readyToRender = (e: AnimateShot, s: EntryState) => e.preset !== "no
 // Date       : 2026-12-24
 // Reason     : 006 Animate R2, R8, R9: entries per still shot, clip staleness and the approval check, as pure functions.
 // Impact     : New module; used by the Animate service, the step approval (projects.ts) and the export.
+//              Review F89: the clip is the slot plus the handle; slotFrames is where the move ends.

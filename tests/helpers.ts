@@ -124,7 +124,8 @@ export async function projectWithApprovedVoiceover(files: Record<string, { name:
 /** 006: POST /api/projects/[id]/animate. */
 export async function animate(id: string, body: unknown, signal?: AbortSignal) {
   const { POST } = await import("@/app/api/projects/[id]/animate/route");
-  const res = await POST(new Request("http://test/api", { method: "POST", body: JSON.stringify(body), signal }), { params: Promise.resolve({ id }) } as never);
+  const headers = { origin: "http://localhost:3000", host: "localhost:3000" }; // as the studio page sends it
+  const res = await POST(new Request("http://localhost:3000/api", { method: "POST", headers, body: JSON.stringify(body), signal }), { params: Promise.resolve({ id }) } as never);
   return { status: res.status, json: (await res.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 

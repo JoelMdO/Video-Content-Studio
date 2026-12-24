@@ -143,12 +143,6 @@ export function requireApprovedVoiceover(projectId: string) {
   if (!up || up.status !== "approved") throw new Error("Approve the voiceover first: the package is built from the approved voiceover.");
 }
 
-/** 006: the DaVinci package is built after Animate is approved (shots on "none" keep their still). */
-export function requireApprovedAnimate(projectId: string) {
-  const up = latestRow(projectId, "animate");
-  if (!up || up.status !== "approved") throw new Error("Approve Animate first: the package uses its clips (shots left on \"None\" keep their still).");
-}
-
 /** The latest step (draft or approved) parsed with its schema, or undefined before it exists. */
 export function getStep<K extends "voiceover" | "animate" | "export">(projectId: string, step: K) {
   const row = latestRow(projectId, step);
@@ -160,7 +154,7 @@ export function saveStep(projectId: string, step: StepKey, data: unknown, source
   if (step === "assets") requireApprovedStoryboard(projectId);
   if (step === "voiceover") requireApprovedAssets(projectId);
   if (step === "animate") requireApprovedVoiceover(projectId);
-  if (step === "export") requireApprovedAnimate(projectId);
+  if (step === "export") requireApprovedVoiceover(projectId);
   const parsed = STEP_SCHEMAS[step].parse(data);
   const prev = latestRow(projectId, step);
   const version = (prev?.version || 0) + 1;
@@ -180,7 +174,10 @@ export function setStepStatus(projectId: string, step: StepKey, status: "draft" 
   if (step === "storyboard" && status === "approved") requireApprovedScript(projectId);
   if (step === "assets") requireApprovedStoryboard(projectId);
   if (step === "voiceover") requireApprovedAssets(projectId);
-  if (step === "animate") requireApprovedVoiceover(projectId);
+  if (step === "animate") {
+    const vo = latestRow(projectId, "voiceover");
+    if (!vo || vo.status !== "approved") throw new Error("Approve the voiceover first: Animate renders each shot at the length fitted to the voiceover.");
+  }
   if (step === "export") throw new Error("The DaVinci package is exported, not approved.");
   const row = latestRow(projectId, step);
   if (!row) throw new Error("Nothing to approve yet.");
@@ -295,4 +292,4 @@ export async function runStep(projectId: string, step: PipelineAiStep) {
 //              The export step cannot be approved (it is a list of exports).
 //              Review F51: voiceover approval also refuses when the script is not approved or its sentences changed.
 //              006 (2026-12-24): "animate" step gated on the approved voiceover; its approval refuses outdated setups and
-//              moves without an up-to-date clip (R8, R9); the package now needs Animate approved (requireApprovedAnimate).
+//              moves without an up-to-date clip (R8, R9). The package does not wait for Animate (review F86).

@@ -31,6 +31,7 @@ export function MoveFrame({ src, maskSrc, move, Img = PlainImg }: Props) {
       <Img src={src} style={place(move.bg, move.origin)} />
       {move.fg && maskSrc && (
         <div
+          // the mask is fetched in CORS mode: the render's file server allows it
           data-layer="near"
           style={{
             ...place(move.fg, move.origin),

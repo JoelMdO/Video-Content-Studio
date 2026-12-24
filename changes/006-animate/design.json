@@ -57,7 +57,7 @@
     },
     {
       "id": "R9",
-      "text": "The system shall refuse to approve Animate while any shot with a preset other than 'none' has no clip or a stale clip, and shall name those shots.",
+      "text": "If any shot with a preset other than 'none' has no clip or a stale clip, then the system shall refuse to approve Animate and name those shots.",
       "risk": "low",
       "tests": "1 integration"
     },
@@ -359,6 +359,10 @@
     {
       "at": "2026-12-24",
       "what": "T1-T6 implemented with tests; all checks green. CA1 (export needs Animate approved) written for Joel's approval."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Reviewer: changes requested, F86-F98. Fixed F86-F89, F92-F97; CA1 withdrawn (export follows the brief); CA2 (R9 wording) and CA3 (route shape) wait for Joel; F98 left for A2."
     }
   ],
   "implementation": {
@@ -383,17 +387,125 @@
     "checks": {
       "typecheck": "pass",
       "lint": "pass",
-      "vitest": "115 passed (real ProRes renders checked with ffprobe and frame brightness)",
-      "playwright": "5 passed",
-      "build": "pass (first try hit a 'database is locked' race between build workers on the default data folder; passed on retry)"
+      "vitest": "119 passed (real ProRes renders: frame rate, length, brightness, mask effect)",
+      "playwright": "5 passed; Spanish and postproduction journeys passed twice more on repeat",
+      "build": "pass"
     }
   },
   "changes_after_approval": [
     {
       "id": "CA1",
-      "what": "The DaVinci package now needs Animate approved (it is the step before it). Projects already past Voiceover must press Start Animate and Approve once (every shot on None) before exporting again; their package is then exactly as before. The brief only said those projects keep using stills until Animate is approved.",
-      "why": "The workspace unlocks each step from the one before it, and the package must know which clips are final. One extra approval keeps the order simple and the export unambiguous.",
+      "what": "Withdrawn: export no longer waits for Animate; it follows the approved brief (stills until Animate is approved).",
+      "status": "withdrawn"
+    },
+    {
+      "id": "CA2",
+      "what": "R9 reworded as one EARS sentence: \"If any shot with a preset other than 'none' has no clip or a stale clip, then the system shall refuse to approve Animate and name those shots.\" Same behaviour.",
+      "was": "The system shall refuse to approve Animate while any shot with a preset other than 'none' has no clip or a stale clip, and shall name those shots.",
+      "status": "waiting for Joel"
+    },
+    {
+      "id": "CA3",
+      "what": "The Animate route reads its view with GET instead of a 'scan' action, and also takes approve and unapprove (same checks as the steps route). Depth and render are refused from other sites.",
       "status": "waiting for Joel"
     }
-  ]
+  ],
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-24",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F86",
+        "severity": "blocker",
+        "summary": "Export needed Animate approved (unapproved CA1)",
+        "status": "fixed",
+        "fix_applied": "Reverted to the approved brief: the package uses the stills until Animate is approved (report says so while Animate is in progress); the package step unlocks from the voiceover. CA1 withdrawn."
+      },
+      {
+        "id": "F87",
+        "severity": "major",
+        "summary": "Stop could be ignored before the render started",
+        "status": "fixed",
+        "fix_applied": "The abort listener is attached before the bundle/Chrome/selectComposition and aborts are checked between steps; listener removed in finally. Test: abort 300 ms into a render and before it, no clip stored."
+      },
+      {
+        "id": "F88",
+        "severity": "major",
+        "summary": "The depth mask was not awaited and was blocked by CORS in renders",
+        "status": "fixed",
+        "fix_applied": "The file server sends Access-Control-Allow-Origin; Move waits for the mask (delayRender) and fails loudly if it cannot load. Test: black vs half-white mask give different frames (it fails without the header: 'the depth mask could not be loaded')."
+      },
+      {
+        "id": "F89",
+        "severity": "major",
+        "summary": "The move ran over the 1 s handle and the preview over slot + 1 s",
+        "status": "fixed",
+        "fix_applied": "The move ends with the slot and holds during the handle (slotFrames prop); the preview plays over the slot length."
+      },
+      {
+        "id": "F90",
+        "severity": "major",
+        "summary": "R9 had two 'shall's",
+        "status": "waiting for Joel",
+        "fix_applied": "Rewritten as one EARS sentence (CA2, waiting for Joel)."
+      },
+      {
+        "id": "F91",
+        "severity": "minor",
+        "summary": "Route actions differ from the plan",
+        "status": "waiting for Joel",
+        "fix_applied": "Recorded as CA3 (waiting for Joel): GET replaces 'scan'; approve and unapprove on the Animate route with the same checks."
+      },
+      {
+        "id": "F92",
+        "severity": "minor",
+        "summary": "ComfyUI input name could collide",
+        "status": "fixed",
+        "fix_applied": "Each upload gets a random name."
+      },
+      {
+        "id": "F93",
+        "severity": "minor",
+        "summary": "Depth and render ran while Animate was approved",
+        "status": "fixed",
+        "fix_applied": "Refused up front; a file made but not linked is removed with its row."
+      },
+      {
+        "id": "F94",
+        "severity": "minor",
+        "summary": "Loopback server: prototype keys, unhandled stream error",
+        "status": "fixed",
+        "fix_applied": "Map lookup, stream error handler, try/catch with 500."
+      },
+      {
+        "id": "F95",
+        "severity": "minor",
+        "summary": "Render/depth could be triggered from another site",
+        "status": "fixed",
+        "fix_applied": "depth and render need fromStudioOnThisMac (403 otherwise). Test added."
+      },
+      {
+        "id": "F96",
+        "severity": "minor",
+        "summary": "Weak tests",
+        "status": "fixed",
+        "fix_applied": "Added: R1 with assets reopened, R8 end to end (new final, rebuild, stale clip, approval refused), r_frame_rate 30/1, Stop test, mask test, e2e check that the preview moves the picture."
+      },
+      {
+        "id": "F97",
+        "severity": "nit",
+        "summary": "Approve message talked about the package",
+        "status": "fixed",
+        "fix_applied": "Route approve runs requireAnimateInputs first; setStepStatus has its own Animate message."
+      },
+      {
+        "id": "F98",
+        "severity": "nit",
+        "summary": "Ghost edge with strong parallax (no inpainting)",
+        "status": "open (A2)",
+        "fix_applied": "Not changed: Joel checks the look in A2; 'subtle' is the default."
+      }
+    ]
+  }
 }
