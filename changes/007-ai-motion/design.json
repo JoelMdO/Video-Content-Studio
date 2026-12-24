@@ -401,6 +401,10 @@
     {
       "at": "2026-12-25",
       "what": "Spike rounds 2 and 3 (Turbo): faster sampling but 11-22 min per clip and invented objects on the gears sketch."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Joel paused AI motion ('yes pause AI motion'): PR #8 stays an unmerged draft. Camera moves (006) cover still shots for now. To resume: real finals instead of sketches, a newer/faster model, a bigger Mac, or a paid cloud provider (new brief)."
     }
   ],
   "implementation": {
@@ -529,5 +533,6 @@
         "result": "total 1320 s (slower); an invented hand holding a wrench/pen enters the frame and stays. On a pencil sketch Wan tends to add a hand drawing it; at CFG 1 the negative prompt is ignored."
       }
     ]
-  }
+  },
+  "status": "paused"
 }
