@@ -1,0 +1,183 @@
+{
+  "id": "005-draw-remaining-sketches",
+  "title": "Draw remaining sketches",
+  "route": "improvement",
+  "branch": "feat/005-draw-remaining-sketches",
+  "base": "main (a3e7ffe)",
+  "spec": "Joel's request, 2026-12-24: a button that, if the user decides, draws all the remaining sketches, not only one.",
+  "summary": "A 'Draw remaining sketches (N)' button on the Assets board draws, one shot at a time, every shot that has a sketch prompt but no sketch, final file or rendered clip, using the existing 'sketch' action. Shots without a prompt are skipped and listed, so Joel still reviews each prompt first. Progress, Stop (cancels the ComfyUI job in progress) and a summary of failures, like Generate all.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "When Joel presses Draw remaining sketches, the system shall draw the sketch of every shot that has a sketch prompt and no sketch, final file or rendered clip, one shot at a time in board order.",
+      "risk": "low",
+      "tests": "1 unit, 1 browser"
+    },
+    {
+      "id": "R2",
+      "text": "The system shall skip animated-template shots and shots without a sketch prompt in Draw remaining sketches, and shall name the shots skipped for a missing prompt.",
+      "risk": "low",
+      "tests": "1 unit, 1 browser"
+    },
+    {
+      "id": "R3",
+      "text": "While Draw remaining sketches runs, the system shall show which shot it is drawing and how many are done, and lock the brief and sketch prompt boxes.",
+      "risk": "low",
+      "tests": "1 browser"
+    },
+    {
+      "id": "R4",
+      "text": "When Joel presses Stop, the system shall cancel the sketch in progress (and its ComfyUI job) and draw no further shots; a stopped shot is not counted as failed.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R5",
+      "text": "If two sketches in a row fail, then the system shall stop the run and list each failed shot with its error.",
+      "risk": "low",
+      "tests": "1 unit"
+    },
+    {
+      "id": "R6",
+      "text": "While ComfyUI is not ready, Generate all is running, or the assets are approved, the system shall keep Draw remaining sketches disabled.",
+      "risk": "low",
+      "tests": "1 browser"
+    },
+    {
+      "id": "R7",
+      "text": "When Joel presses Draw remaining sketches with an unsaved sketch prompt edit, the system shall save the edit first and draw from it.",
+      "risk": "low",
+      "tests": "1 browser"
+    }
+  ],
+  "architecture": {
+    "components": [
+      {
+        "id": "assets_board",
+        "name": "Assets board: Draw remaining sketches bar next to Generate all",
+        "path": "src/components/AssetsBoard.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "bulk_bar",
+        "name": "GenerateAllBar takes its texts as props so the same bar serves Draw remaining sketches",
+        "path": "src/components/GenerateAllBar.tsx",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "bulk_hook",
+        "name": "useGenerateAll: shotsToDraw and shotsMissingPrompt selectors; the same one-at-a-time runner with Stop",
+        "path": "src/components/useGenerateAll.ts",
+        "layer": "ui",
+        "status": "changed"
+      },
+      {
+        "id": "assets_api",
+        "name": "POST /api/projects/[id]/assets {action: 'sketch', code} (unchanged)",
+        "path": "src/app/api/projects/[id]/assets/route.ts",
+        "layer": "api",
+        "status": "unchanged"
+      },
+      {
+        "id": "comfy",
+        "name": "ComfyUI on 127.0.0.1:8188 (unchanged)",
+        "path": "src/lib/comfy.ts",
+        "layer": "external",
+        "status": "unchanged"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "assets_board",
+        "to": "bulk_hook",
+        "label": "start(codes) / stop()"
+      },
+      {
+        "from": "bulk_hook",
+        "to": "assets_api",
+        "label": "one 'sketch' request per shot, with an AbortSignal"
+      },
+      {
+        "from": "assets_api",
+        "to": "comfy",
+        "label": "queue the sketch workflow; cancelled when the request is dropped"
+      }
+    ]
+  },
+  "data_changes": [],
+  "externals": [
+    {
+      "name": "ComfyUI (local)",
+      "use": "Draws the sketches, as today.",
+      "cost": "none"
+    }
+  ],
+  "guardrails": [
+    "Client only: no new route, no data change; every shot goes through the existing 'sketch' action and its checks.",
+    "Never redraws: shots with a sketch, final file or rendered clip are left alone.",
+    "One shot at a time, so ComfyUI and the Mac are never asked for two sketches at once."
+  ],
+  "risks": [
+    {
+      "risk": "A long run (several minutes) on a 16 GB Mac.",
+      "mitigation": "Progress and an immediate Stop; it stops by itself after 2 failures in a row."
+    }
+  ],
+  "env_vars": [],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Selectors shotsToDraw / shotsMissingPrompt, generic bar texts",
+      "delivers": [
+        "R1",
+        "R2",
+        "R4",
+        "R5"
+      ],
+      "group": 1,
+      "done": false
+    },
+    {
+      "id": "T2",
+      "title": "Assets board: Draw remaining sketches bar, locks, save-before-draw; README",
+      "delivers": [
+        "R3",
+        "R6",
+        "R7"
+      ],
+      "group": 2,
+      "done": false
+    }
+  ],
+  "test_plan": {
+    "budget": "about 6: 4 unit/integration, 1 browser journey step, 1 manual run",
+    "where": "Vitest for the selectors and the runner (stop, two failures in a row); the assets Playwright journey draws the remaining sketches with mocked images. Joel runs it once with ComfyUI."
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "title": "Run Draw remaining sketches once with ComfyUI running",
+      "why": "Checks the real run time and Stop on the Mac.",
+      "blocks": "nothing"
+    }
+  ],
+  "open_questions": [],
+  "approval": {
+    "status": "approved",
+    "by": "Joel",
+    "at": "2026-12-24",
+    "notes": "Brief given in chat; Joel: 'approved, go ahead with 005 and the Animate brief'."
+  },
+  "timeline": [
+    {
+      "at": "2026-12-24",
+      "what": "Brief proposed in chat after Joel asked for a button that draws all remaining sketches."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved ('approved, go ahead with 005 and the Animate brief'). Implementation starts."
+    }
+  ]
+}
