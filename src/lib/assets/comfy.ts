@@ -268,18 +268,23 @@ export async function makeDepthImage(still: { data: Buffer; mime: string; name: 
   return { ...image, model: `comfyui:${DEPTH_MODEL}` };
 }
 
-/** 007 AI motion: Wan 2.2 TI2V 5B (GGUF, through the ComfyUI-GGUF node) image-to-video. File names as Joel downloads them. */
-export const WAN_MODEL = "Wan2.2-TI2V-5B-Q4_K_M.gguf";
+/**
+ * 007 AI motion: Wan 2.2 TI2V 5B Turbo (GGUF, through the ComfyUI-GGUF node) image-to-video: 4 steps at CFG 1 (spike T0: the
+ * regular 5B took about 3 min per step at 20 steps on Joel's 16 GB M3). File names as downloaded.
+ */
+export const WAN_MODEL = "Wan2_2-TI2V-5B-Turbo-Q4_K_M.gguf";
 export const WAN_ENCODER = "umt5-xxl-encoder-Q4_K_M.gguf";
 export const WAN_VAE = "wan2.2_vae.safetensors";
 /** Draft size and length for a 16 GB Mac (set by spike T0): sides are multiples of 32, frames are 4n+1 at 24 fps. */
-export const WAN_SIZE = { width: 832, height: 480 } as const;
-export const WAN_FRAMES = 73;
+export const WAN_SIZE = { width: 640, height: 352 } as const;
+export const WAN_FRAMES = 49;
 export const WAN_FPS = 24;
-export const WAN_STEPS = 20;
+export const WAN_STEPS = 4;
+/** CFG 1: the Turbo model needs no negative pass, which halves the work of each step. */
+export const WAN_CFG = 1;
 export const WAN_TIMEOUT_MS = 60 * 60_000;
 /** Part of each AI clip's key: a change here marks earlier AI clips out of date. */
-export const WAN_WORKFLOW = `wan22-ti2v-5b-q4/${WAN_SIZE.width}x${WAN_SIZE.height}/${WAN_FRAMES}/${WAN_STEPS}`;
+export const WAN_WORKFLOW = `${WAN_MODEL}/${WAN_SIZE.width}x${WAN_SIZE.height}/${WAN_FRAMES}/${WAN_STEPS}/cfg${WAN_CFG}`;
 export const WAN_NEGATIVE = "static, still image, blurry, distorted face, deformed hands, extra fingers, warped text, flicker, jitter, low quality, watermark";
 
 /** The Wan 2.2 TI2V 5B image-to-video workflow (ComfyUI's own template, with the GGUF loaders). */
@@ -293,7 +298,7 @@ export function wanWorkflow(imageName: string, prompt: string, seed: number) {
     "6": { class_type: "CLIPTextEncode", inputs: { text: WAN_NEGATIVE, clip: ["2", 0] } },
     "7": { class_type: "LoadImage", inputs: { image: imageName } },
     "8": { class_type: "Wan22ImageToVideoLatent", inputs: { ...WAN_SIZE, length: WAN_FRAMES, batch_size: 1, vae: ["3", 0], start_image: ["7", 0] } },
-    "9": { class_type: "KSampler", inputs: { seed, steps: WAN_STEPS, cfg: 5, sampler_name: "uni_pc", scheduler: "simple", denoise: 1, model: ["4", 0], positive: ["5", 0], negative: ["6", 0], latent_image: ["8", 0] } },
+    "9": { class_type: "KSampler", inputs: { seed, steps: WAN_STEPS, cfg: WAN_CFG, sampler_name: "uni_pc", scheduler: "simple", denoise: 1, model: ["4", 0], positive: ["5", 0], negative: ["6", 0], latent_image: ["8", 0] } },
     "10": { class_type: "VAEDecode", inputs: { samples: ["9", 0], vae: ["3", 0] } },
     "11": { class_type: "SaveImage", inputs: { filename_prefix: "studio-motion", images: ["10", 0] } },
   };
@@ -365,3 +370,4 @@ export async function makeWanFrames(
 //              007 (2026-12-24): runJob can collect every frame and report progress over ComfyUI's websocket; Wan 2.2 TI2V 5B
 //              workflow (wanWorkflow), model check naming the missing pieces (wanMissing, R7) and makeWanFrames (R4, R9).
 //              Review F104: frames must be PNG and 1 GB at most in all.
+//              Spike T0 (2026-12-25): Turbo model, 4 steps at CFG 1, 640x352, 49 frames (Joel chose option B).

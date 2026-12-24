@@ -7,7 +7,7 @@
   "spec": "Joel's request, 2026-12-24: 'go with stage 2 of Higgsfield'. Stage 2 from the 006 'later' list: AI image-to-video in ComfyUI for chosen hero shots, as another option on the Animate board. Joel has downloaded Wan 2.1 T2V 1.3B (Q4 GGUF), the umt5-xxl encoder (Q4 GGUF) and the Wan 2.1 VAE to the SSD and asked whether they can be used.",
   "summary": "On the Animate board a still shot can get a new move, 'AI motion'. Joel writes (or has the shot-brief model draft) a short motion prompt, clicks Generate motion, and ComfyUI runs Wan 2.2 TI2V 5B (Q4 GGUF) image-to-video from the approved still. The studio turns the generated frames into the same kind of clip Animate already makes (1920x1080, 30 fps, ProRes 422 HQ, fitted length plus the 1 s handle), shows an in-browser preview, and the DaVinci package uses it like any other Animate clip. Camera moves from 006 stay as they are; AI motion is opt-in per shot because, unlike a camera move, it changes what is in the picture.",
   "model_choice": {
-    "recommended": "Wan 2.2 TI2V 5B, Q4_K_M GGUF (about 3.4 GB, QuantStack/Wan2.2-TI2V-5B-GGUF) with wan2.2_vae.safetensors (about 1.4 GB, Comfy-Org). Reuses Joel's umt5-xxl-encoder-Q4_K_M.gguf. Needs the ComfyUI-GGUF custom node (city96).",
+    "recommended": "Wan 2.2 TI2V 5B Turbo, Q4_K_M GGUF (about 3.4 GB, hum-ma/Wan2.2-TI2V-5B-Turbo-GGUF), 4 steps at CFG 1, with wan2.2_vae.safetensors and Joel's umt5-xxl-encoder-Q4_K_M.gguf (CA2).",
     "why": "It is a real image-to-video model: the still is the start of the clip, so the approved picture is kept. The 5B is the largest Wan that can plausibly run in 16 GB with ComfyUI offloading.",
     "not_used": "Wan2.1-T2V-1.3B is text-to-video: it cannot start from the still. Its only route to a still is VACE 1.3B, where the still is a reference and is not kept as the first frame. The Wan 2.1 VAE does not work with Wan 2.2 5B (it has its own VAE). Joel's umt5 encoder is reused.",
     "unverified": "No published 16 GB Mac timing for this setup. Spike T0 measures time and peak memory on Joel's Mac before any product code, and sets the draft size and clip length."
@@ -393,6 +393,10 @@
     {
       "at": "2026-12-25",
       "what": "Spike T0 run and cancelled at step 6/20 (about 3 min per step); Joel's sketch was waiting behind it."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Joel chose option B. Turbo model downloaded to the SSD; workflow switched; ComfyUI busy note added. Timing test waits until Joel's sketches are done."
     }
   ],
   "implementation": {
@@ -416,8 +420,7 @@
     "checks": {
       "tsc": "pass",
       "eslint": "pass",
-      "vitest": "133 passed",
-      "playwright": "5 passed"
+      "vitest": "134 passed (with a 60 s per-test limit while ComfyUI was drawing Joel's sketches; the default 5 s limit timed out under that load)"
     }
   },
   "changes_after_approval": [
@@ -427,6 +430,14 @@
       "status": "approved",
       "approved_by": "Joel",
       "approved_at": "2026-12-24"
+    },
+    {
+      "id": "CA2",
+      "what": "After spike T0 (about 3 min per step), Wan 2.2 TI2V 5B Turbo Q4_K_M (hum-ma, Apache-2.0) replaces the regular 5B: 4 steps at CFG 1, 640x352, 49 frames (about 2 s of motion). Also: sketches and depth maps are refused at once while AI motion runs, and the ComfyUI panel names the job (new module src/lib/animate/job.ts; /api/comfy GET gains aiMotion).",
+      "status": "approved",
+      "approved_by": "Joel",
+      "approved_at": "2026-12-25",
+      "notes": "'yes go with option B'"
     }
   ],
   "review": {

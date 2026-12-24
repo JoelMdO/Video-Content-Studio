@@ -413,3 +413,26 @@ describe("007 R6: the push in after the generated motion", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 });
+
+describe("007 spike follow-up: ComfyUI is taken while AI motion runs", () => {
+  it("sketches and depth maps are refused at once (not queued for minutes), and the ComfyUI panel names the job", async () => {
+    const id = await aiShot("b1.png");
+    const comfy = await fakeWan({ runningPolls: 3 });
+    try {
+      const pending = animate(id, { action: "generate-motion", code: "S01-01" });
+      pending.catch(() => {});
+      await sleep(400);
+      const { makeSketch } = await import("@/lib/assets");
+      await expect(makeSketch(id, "S02-01")).rejects.toThrow("ComfyUI is busy with the AI motion of S01-01");
+      await animate(id, { action: "save", edits: [{ code: "S02-01", preset: "parallax" }] });
+      expect((await animate(id, { action: "depth", code: "S02-01" })).json.error).toContain("ComfyUI is busy with the AI motion of S01-01");
+      const { GET } = await import("@/app/api/comfy/route");
+      const status = await (await GET()).json();
+      expect(status.aiMotion).toMatchObject({ code: "S01-01" });
+      expect((await pending).status).toBe(200);
+      expect((await (await GET()).json()).aiMotion).toBeNull();
+    } finally {
+      await comfy.close();
+    }
+  }, 60_000);
+});

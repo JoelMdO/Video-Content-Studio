@@ -2,6 +2,8 @@
 
 export type ComfyStatus = {
   mocked: boolean;
+  /** 007: the AI motion job holding ComfyUI, if any (sketches and depth maps wait for it). */
+  aiMotion?: { code: string; step: number; total: number } | null;
   url: string;
   /** COMFYUI_URL points at this Mac, so the studio may start ComfyUI. */
   local: boolean;
@@ -38,3 +40,4 @@ export function comfyView(status: ComfyStatus | null, startPressed = false): { v
 // Date       : 2026-12-23
 // Reason     : Review F21: the panel's choice of what to show and whether Generate all may run is a pure, tested function.
 // Impact     : New module shared by ComfyPanel (client) and comfyLauncher (server).
+//              007 (2026-12-25): ComfyStatus.aiMotion (the AI motion job holding ComfyUI).

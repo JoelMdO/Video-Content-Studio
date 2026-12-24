@@ -16,6 +16,7 @@ import { getSettings } from "../settings";
 import { generateMotionPrompt } from "../ai/generate";
 import { voiceEngineStatus } from "../voice/engine";
 import { CONFIRM_REPLACE, VOICE_BUSY } from "./messages";
+import { aiJobOf, aiJobs, requireNoAiJob, type AiJob } from "./job";
 import { framesToClip, makePreview, mockFrames, writeFrames } from "./motion-ai";
 import { chromeExecutable, probeClip, serveUrl } from "../assets/render";
 import { ffmpeg } from "../voice/audio";
@@ -138,7 +139,7 @@ function stillFile(projectId: string, mediaId: string) {
 export async function makeDepth(projectId: string, code: string, signal?: AbortSignal) {
   inputs(projectId);
   requireDraft(projectId);
-  requireNoAiJob();
+  requireNoAiJob("the depth map");
   const e = entryOf(projectId, code);
   const { row, file } = stillFile(projectId, e.stillId);
   // a name of its own, so two depth jobs never read each other's still in ComfyUI's input folder (review F92)
@@ -277,17 +278,8 @@ export function newSeed(projectId: string, code: string) {
   updateEntries(projectId, { [code]: (x) => ({ ...x, seed: randomInt(0, 2 ** 31 - 1) }) });
 }
 
-export { CONFIRM_REPLACE, VOICE_BUSY };
+export { CONFIRM_REPLACE, VOICE_BUSY, aiJobOf };
 
-/** ComfyUI and the memory are taken while AI motion runs: depth maps wait instead of timing out in ComfyUI's queue (review F101). */
-function requireNoAiJob() {
-  if (aiJobs.current) throw new Error(`AI motion is running for ${aiJobs.current.code}: wait for it or stop it first.`);
-}
-
-/** 007 R9: the AI motion job in progress (one at a time on this Mac: ComfyUI and the memory allow no more). */
-type AiJob = { projectId: string; code: string; startedAt: number; step: number; total: number; phase: "generating" | "building" };
-const aiJobs = ((globalThis as Record<string, unknown>).__aiMotionJob ??= { current: null }) as { current: AiJob | null };
-export const aiJobOf = (projectId: string) => (aiJobs.current?.projectId === projectId ? { ...aiJobs.current } : null);
 
 /** 007 R7: what AI motion still needs in ComfyUI (empty when ready); a ComfyUI that does not answer is named too. */
 export async function aiMotionStatus() {
