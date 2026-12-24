@@ -5,7 +5,7 @@ import path from "node:path";
 import { db, schema } from "@/lib/db";
 import { projectDir } from "@/lib/config";
 import { CONFIRM_SKETCH_FINAL } from "@/lib/assets/messages";
-import { approveAnimate, assets, exportAction, history, projectWithAssets, uploadRaw, voiceover } from "./helpers";
+import { animate, assets, exportAction, history, projectWithAssets, uploadRaw, voiceover } from "./helpers";
 
 const ENV_PATH = `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin`;
 const size = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file], { env: { ...process.env, PATH: ENV_PATH } }).toString().trim();
@@ -69,6 +69,7 @@ describe("008 Use sketch as final", () => {
     expect(r.status, r.json.error).toBe(200);
     expect(r.json.sketchFinals.done).toEqual([codes[0], codes[2]]);
     expect(r.json.sketchFinals.skipped).toEqual(codes.slice(3));
+    expect(r.json.sketchFinals.failed).toEqual([]);
     expect((await shotOf(id, "S01-02")).finalId).toBe(uploaded);
     expect(r.json.checklist).toEqual(codes.slice(3));
   });
@@ -91,7 +92,7 @@ describe("008 Use sketch as final", () => {
     }
   });
 
-  it("R7: the package report names the shots whose final is the sketch", async () => {
+  it("R7 (review F107): the package report names the shots whose final is the sketch, also when an Animate clip of it is used", async () => {
     const { id, codes } = await withSketches(2);
     await assets(id, { action: "sketch-finals" });
     for (const c of codes.slice(2)) expect((await uploadRaw(id, png, c)).status).toBe(200);
@@ -99,11 +100,39 @@ describe("008 Use sketch as final", () => {
     const started = await voiceover(id, { action: "start" });
     for (const s of started.json.steps.voiceover.data.sections as { index: number }[]) await voiceover(id, { action: "generate", section: s.index });
     expect((await voiceover(id, { action: "approve" })).status).toBe(200);
-    await approveAnimate(id);
+    // the first sketch shot gets a camera move: the package places its clip, but its final is still the sketch
+    await animate(id, { action: "start" });
+    await animate(id, { action: "save", edits: [{ code: codes[0], preset: "push-in" }] });
+    const r = await animate(id, { action: "render", code: codes[0] });
+    expect(r.status, r.json.error).toBe(200);
+    expect((await animate(id, { action: "approve" })).status).toBe(200);
     const ex = await exportAction(id, "export");
     expect(ex.status, ex.json.error).toBe(200);
+    expect(fs.readdirSync(path.join(ex.json.folder, "media"))).toContain(`${codes[0]}.mov`);
     const line = (ex.json.report as string[]).find((l) => l.includes("pencil sketch"));
     expect(line).toBe(`${codes[0]}, ${codes[1]}: the final is the pencil sketch; replace it with a real final where you want one.`);
     expect(fs.readFileSync(path.join(ex.json.folder, "report.txt"), "utf8")).toContain("the final is the pencil sketch");
-  }, 120_000);
+  }, 300_000);
+
+  it("review F109, F111: a sketch whose file is missing is named and the rest are filled, in one new version", async () => {
+    const { id, codes } = await withSketches(3);
+    const broken = await shotOf(id, codes[1]);
+    fs.rmSync(path.join(projectDir(id), mediaRow(broken.sketchId).path));
+    const versions = (await history(id, "assets")).length;
+    const r = await assets(id, { action: "sketch-finals" });
+    expect(r.status, r.json.error).toBe(200);
+    expect(r.json.sketchFinals.done).toEqual([codes[0], codes[2]]);
+    expect(r.json.sketchFinals.failed).toEqual([{ code: codes[1], reason: `The sketch of ${codes[1]} is missing: draw it again.` }]);
+    expect((await history(id, "assets")).length).toBe(versions + 1);
+  });
+
+  it("review F110: refused from another site", async () => {
+    const { id } = await withSketches(1);
+    const { POST } = await import("@/app/api/projects/[id]/assets/route");
+    for (const body of [{ action: "sketch-final", code: "S01-01", replace: true }, { action: "sketch-finals" }]) {
+      const res = await POST(new Request("http://localhost:3000/api", { method: "POST", headers: { origin: "https://evil.example", host: "localhost:3000" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) } as never);
+      expect(res.status, body.action).toBe(403);
+    }
+    expect((await shotOf(id, "S01-01")).finalId).toBeUndefined();
+  });
 });

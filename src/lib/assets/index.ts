@@ -1,17 +1,15 @@
 import { ASSET_TYPE_LABELS, TemplateSchema, missingCodes, type AssetShot, type Article, type Script } from "../pipeline";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "../db";
 import { getProject, getSteps } from "../projects";
 import { findShot, requireAssets, updateShots } from "./store";
-import { dropFolder } from "./media";
+import { dropFolder, getMedia, mediaFolder, resolveMediaPath, storeBuffer, storeExisting } from "./media";
 import { listDrop } from "./drop";
 import { getSettings } from "../settings";
 import { generateBrief } from "../ai/generate";
 import { makeSketchImage } from "./comfy";
-import { getMedia, mediaFolder, resolveMediaPath, storeBuffer, storeExisting } from "./media";
 import fs from "node:fs";
 import path from "node:path";
-import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { ffmpeg } from "../voice/audio";
 import { CONFIRM_SKETCH_FINAL } from "./messages";
@@ -136,22 +134,6 @@ function discardMedia(projectId: string, mediaId: string) {
   db.delete(schema.media).where(eq(schema.media.id, mediaId)).run();
 }
 
-/**
- * Links a sketch final (finalLinkedAt is kept, so a real final dropped later still wins). With onlyIfEmpty, a final or
- * clip linked meanwhile is kept. Returns whether it was linked; an unused file and row are removed.
- */
-function linkSketchFinal(projectId: string, code: string, mediaId: string, onlyIfEmpty: boolean) {
-  try {
-    updateShots(projectId, { [code]: (s) => (onlyIfEmpty && (s.finalId || s.renderId) ? s : { ...s, finalId: mediaId }) });
-  } catch (err) {
-    discardMedia(projectId, mediaId);
-    throw err;
-  }
-  const linked = findShot(projectId, code).finalId === mediaId;
-  if (!linked) discardMedia(projectId, mediaId);
-  return linked;
-}
-
 /** 008 R1, R2, R8, R9: the shot's sketch becomes its final; a final or rendered clip it has is only replaced when confirmed. */
 export async function sketchAsFinal(projectId: string, code: string, replace: boolean) {
   requireDraftAssets(projectId);
@@ -160,24 +142,56 @@ export async function sketchAsFinal(projectId: string, code: string, replace: bo
   if (!shot.sketchId) throw new Error(`Shot ${code} has no sketch yet: draw it first.`);
   if ((shot.finalId || shot.renderId) && !replace) throw new Error(CONFIRM_SKETCH_FINAL);
   const mediaId = await sketchToFinalFile(projectId, shot);
-  linkSketchFinal(projectId, code, mediaId, false);
+  // checked again with no await before the write: an approval, upload or drop during ffmpeg wins (review F108)
+  try {
+    requireDraftAssets(projectId);
+    const now = findShot(projectId, code);
+    if (now.finalId !== shot.finalId || now.renderId !== shot.renderId) throw new Error(`The final of ${code} changed meanwhile (upload or drop folder): it was kept.`);
+    // finalLinkedAt is kept, so a real final dropped later still wins
+    updateShots(projectId, { [code]: (s) => ({ ...s, finalId: mediaId }) });
+  } catch (err) {
+    discardMedia(projectId, mediaId);
+    throw err;
+  }
   console.log("[assets] sketch as final project=%s shot=%s", projectId, code);
 }
 
-/** 008 R3, R4: every shot with a sketch and no final or rendered clip gets its sketch as final; the shots without a sketch are named. */
+/**
+ * 008 R3, R4: every shot with a sketch and no final or rendered clip gets its sketch as final, linked in one version.
+ * Shots without a sketch are named (skipped); a shot whose sketch could not be used is named with why (failed).
+ */
 export async function sketchesAsFinals(projectId: string) {
   requireDraftAssets(projectId);
   const todo = requireAssets(projectId).data.shots.filter((s) => s.assetType !== "animated-template" && !s.finalId && !s.renderId);
-  const done: string[] = [];
+  const made: Record<string, string> = {};
   const skipped: string[] = [];
+  const failed: { code: string; reason: string }[] = [];
   for (const shot of todo) {
     if (!shot.sketchId) { skipped.push(shot.code); continue; }
-    const mediaId = await sketchToFinalFile(projectId, shot);
-    // a final linked meanwhile (upload, drop) is kept: only an empty slot is filled
-    if (linkSketchFinal(projectId, shot.code, mediaId, true)) done.push(shot.code);
+    try {
+      made[shot.code] = await sketchToFinalFile(projectId, shot);
+    } catch (err) {
+      failed.push({ code: shot.code, reason: err instanceof Error ? err.message : String(err) }); // one bad sketch does not stop the rest (review F109)
+    }
   }
-  console.log("[assets] sketches as finals project=%s done=%d skipped=%d", projectId, done.length, skipped.length);
-  return { done, skipped };
+  const done: string[] = [];
+  try {
+    requireDraftAssets(projectId);
+    // one version for the whole run (review F111); only slots still empty are filled, so an upload or drop meanwhile is kept
+    if (Object.keys(made).length) {
+      updateShots(projectId, Object.fromEntries(Object.entries(made).map(([code, id]) => [code, (s: AssetShot) => (s.finalId || s.renderId ? s : { ...s, finalId: id })])));
+    }
+    const shots = requireAssets(projectId).data.shots;
+    for (const [code, id] of Object.entries(made)) {
+      if (shots.find((s) => s.code === code)?.finalId === id) done.push(code);
+      else discardMedia(projectId, id);
+    }
+  } catch (err) {
+    for (const id of Object.values(made)) discardMedia(projectId, id);
+    throw err;
+  }
+  console.log("[assets] sketches as finals project=%s done=%d skipped=%d failed=%d", projectId, done.length, skipped.length, failed.length);
+  return { done, skipped, failed };
 }
 
 export { requireAssets, startAssets, findShot } from "./store";
@@ -214,5 +228,6 @@ export function assetsView(projectId: string) {
 //              brief + sketchPrompt together. EditsSchema accepts sketchPrompt (max 1000).
 //              Review F36: writeSketchPrompt drafts only the prompt, keeping an existing (maybe edited) brief.
 //              008 (2026-12-25): sketchAsFinal and sketchesAsFinals save a shot's sketch as its final (1920x1080 PNG, source "sketch").
+//              Review F108-F112: re-checked before linking; the bulk run links in one version and names failed shots.
 //              Joel: a saved prompt edit sets sketchPromptEdited; an AI draft clears it (the board confirms before replacing).
 //              006: currentVisual moved to ./visual (pure, so the step rules in projects.ts can use it); re-exported here.

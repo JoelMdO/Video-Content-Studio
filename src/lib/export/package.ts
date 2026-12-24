@@ -84,7 +84,9 @@ export async function exportPackage(projectId: string) {
       const clip = clips.get(shot.code);
       const visual = clip ? { mediaId: clip } : currentVisual(shot, created);
       const row = visual ? byId.get(visual.mediaId) : undefined;
-      if (row?.source === "sketch") sketchFinals.push(shot.code);
+      // the shot's own final decides, also when a camera-move clip made from it is placed (review F107)
+      const own = currentVisual(shot, created);
+      if (own && byId.get(own.mediaId)?.source === "sketch") sketchFinals.push(shot.code);
       const file = row ? resolveMediaPath(row) : null;
       if (!row || !file) {
         report.push(`${shot.code}: no visual file; the slot is left empty on the timeline.`);
@@ -148,4 +150,4 @@ export function revealPackage(projectId: string) {
 //              006 (2026-12-24) R10: with Animate approved (and up to date) a shot with a move uses its clip (it runs 1 s past
 //              the slot, the timeline takes the slot's length); shots on "None", and every shot before Animate is approved, keep
 //              their still (the report says so when Animate is in progress).
-//              008 (2026-12-25): the report names the shots whose final is the sketch.
+//              008 (2026-12-25): the report names the shots whose final is the sketch (also when an Animate clip of it is used).

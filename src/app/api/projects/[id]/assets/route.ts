@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getProject, setStepStatus } from "@/lib/projects";
 import { TemplateSchema } from "@/lib/pipeline";
 import { CONFIRM_SKETCH_FINAL, EditsSchema, assetsView, sketchAsFinal, sketchesAsFinals, editShots, generateSlot, makeSketch, renderTemplate, scanDrop, startAssets, writeBrief, writeSketchPrompt } from "@/lib/assets";
-import { errorResponse } from "../../../_util";
+import { errorResponse, fromStudioOnThisMac } from "../../../_util";
 
 const Code = z.string().regex(/^S\d{2}-\d{2}$/);
 const Action = z.discriminatedUnion("action", [
@@ -25,6 +25,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
     const { id } = await ctx.params;
     if (!getProject(id)) return Response.json({ error: "Project not found." }, { status: 404 });
     const body = Action.parse(await req.json());
+    // replacing finals and running ffmpeg for every shot: only from the studio page on this Mac (review F110)
+    if ((body.action === "sketch-final" || body.action === "sketch-finals") && !fromStudioOnThisMac(req)) {
+      return Response.json({ error: "Refused: use the studio opened on this Mac (http://localhost)." }, { status: 403 });
+    }
     if (body.action === "start") startAssets(id);
     else if (body.action === "brief") await writeBrief(id, body.code);
     else if (body.action === "prompt") await writeSketchPrompt(id, body.code);
@@ -53,4 +57,5 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/a
 // Reason     : Pass the request's abort signal to sketch so a dropped request cancels its ComfyUI job (generate no longer draws).
 //              Review F36: new "prompt" action (sketch prompt only, the brief is kept).
 // Impact     : Existing actions and responses unchanged.
-//              008 (2026-12-25): sketch-final (409 when it would replace a final) and sketch-finals (returns done and skipped shots).
+//              008 (2026-12-25): sketch-final (409 when it would replace a final) and sketch-finals (returns done, skipped and failed
+//              shots); both only from the studio page on this Mac.

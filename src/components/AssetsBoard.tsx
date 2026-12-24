@@ -47,7 +47,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
   const [templates, setTemplates] = useState<Record<string, { name: string; fields: Record<string, string> }>>({});
   const [elapsed, setElapsed] = useState(0);
   const [comfyReady, setComfyReady] = useState(false);
-  const [sketchResult, setSketchResult] = useState<{ done: string[]; skipped: string[] } | null>(null);
+  const [sketchResult, setSketchResult] = useState<{ done: string[]; skipped: string[]; failed: { code: string; reason: string }[] } | null>(null);
   const onStepsRef = useRef(onSteps);
   useEffect(() => { onStepsRef.current = onSteps; });
 
@@ -107,7 +107,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
     setSketchResult(null);
     setBusy("sketch-finals");
     try {
-      const d = (await post({ action: "sketch-finals" })) as View & { sketchFinals?: { done: string[]; skipped: string[] } };
+      const d = (await post({ action: "sketch-finals" })) as View & { sketchFinals?: { done: string[]; skipped: string[]; failed: { code: string; reason: string }[] } };
       if (d.sketchFinals) setSketchResult(d.sketchFinals);
     } catch (e) {
       setError((e as Error).message);
@@ -287,6 +287,7 @@ export function AssetsBoard({ projectId, data, stale, onSteps }: Props) {
           <div className="mt-2 text-xs text-stone-700" data-testid="sketch-finals-result">
             Used the sketch as final for {sketchResult.done.length} shot{sketchResult.done.length === 1 ? "" : "s"}.
             {sketchResult.skipped.length > 0 && <> No sketch yet, skipped: {sketchResult.skipped.join(", ")}.</>}
+            {sketchResult.failed.length > 0 && <span className="text-red-700"> Could not use: {sketchResult.failed.map((f) => `${f.code} (${f.reason})`).join("; ")}.</span>}
           </div>
         )}
         {view && (

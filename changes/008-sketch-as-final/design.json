@@ -224,6 +224,10 @@
     {
       "at": "2026-12-25",
       "what": "Implementation T1-T2 done."
+    },
+    {
+      "at": "2026-12-25",
+      "what": "Review F107-F112 fixed; PR marked ready."
     }
   ],
   "implementation": {
@@ -244,8 +248,57 @@
     "checks": {
       "tsc": "pass",
       "eslint": "pass",
-      "vitest": "125 passed",
+      "vitest": "127 passed",
       "playwright": "5 passed"
     }
+  },
+  "review": {
+    "by": "reviewer",
+    "at": "2026-12-25",
+    "verdict": "changes requested",
+    "findings": [
+      {
+        "id": "F107",
+        "severity": "major",
+        "summary": "Report missed sketch finals placed as Animate clips",
+        "status": "fixed",
+        "fix_applied": "The report checks the shot's own final; test renders a camera move on a sketch shot (fails without the fix)."
+      },
+      {
+        "id": "F108",
+        "severity": "minor",
+        "summary": "Per-shot link not re-checked after ffmpeg",
+        "status": "fixed",
+        "fix_applied": "Draft status and the shot's final/clip are checked again with no await before linking; otherwise the new file is discarded and the board says why."
+      },
+      {
+        "id": "F109",
+        "severity": "minor",
+        "summary": "One bad sketch stopped the bulk run",
+        "status": "fixed",
+        "fix_applied": "Each shot is tried on its own; failed shots are returned with the reason and shown on the board; tested."
+      },
+      {
+        "id": "F110",
+        "severity": "minor",
+        "summary": "No studio-origin check on the new actions",
+        "status": "fixed",
+        "fix_applied": "sketch-final and sketch-finals are refused (403) from other sites; tested."
+      },
+      {
+        "id": "F111",
+        "severity": "nit",
+        "summary": "Bulk run wrote one version per shot",
+        "status": "fixed",
+        "fix_applied": "All PNGs are made first, then linked in one version; tested."
+      },
+      {
+        "id": "F112",
+        "severity": "nit",
+        "summary": "messages.ts CHANGE LOG named the wrong importer; duplicate imports",
+        "status": "fixed",
+        "fix_applied": "Corrected; imports merged."
+      }
+    ]
   }
 }
