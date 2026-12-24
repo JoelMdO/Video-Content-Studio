@@ -25,6 +25,13 @@ test("004: make the Spanish version from the DaVinci package page, approve its s
   await expect(page.getByTestId("linked-source").filter({ visible: true })).toHaveText("Spanish version of “Slots voiceover”");
   await expect(page.getByText("[es] Mock narration for section 1.").filter({ visible: true }).first()).toBeVisible();
 
+  // R11: Retranslate replaces one section with a new translation (after a confirm)
+  const first = page.locator("textarea").filter({ visible: true }).first();
+  await first.fill("Una traducción floja.");
+  page.once("dialog", (d) => d.accept());
+  await page.getByTestId("retranslate-0").filter({ visible: true }).click();
+  await expect(first).toHaveValue("[es] Mock narration for section 1. Replace the mock provider with Ollama to get real text.");
+
   // R6: approving the script brings in the approved storyboard and visual assets
   await page.getByRole("button", { name: "Approve & continue" }).click();
   await expect(page.getByRole("heading", { name: "Storyboard" })).toBeVisible();

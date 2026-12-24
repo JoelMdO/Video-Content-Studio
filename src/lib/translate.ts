@@ -5,9 +5,9 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db, schema } from "./db";
 import { projectDir } from "./config";
-import { getProject, setStepStatus } from "./projects";
+import { getProject, saveStep, setStepStatus } from "./projects";
 import { getSettings } from "./settings";
-import { translateVideo } from "./ai/generate";
+import { translateSection, translateVideo } from "./ai/generate";
 import { getMedia, newMediaName, mediaFolder, resolveMediaPath, storeExisting, type MediaKind, type MediaRole } from "./assets/media";
 import { STEP_SCHEMAS, assetsMatchBoard, buildAssets, missingCodes, shotCode, type AssetShot, type Storyboard, type StepKey } from "./pipeline";
 
@@ -118,6 +118,55 @@ export async function makeSpanishVersion(sourceId: string): Promise<{ projectId:
     return { projectId: id, created: true };
   } finally {
     inProgress.delete(sourceId);
+  }
+}
+
+/**
+ * R11: translates one English section again and saves a new draft of the Spanish script with only that section replaced
+ * (its kind kept). The shots' translated on-screen texts of that section are refreshed when they belong to the same
+ * English storyboard version. Refused while the Spanish script is approved.
+ */
+export async function retranslateSection(projectId: string, index: number) {
+  const project = getProject(projectId);
+  if (!project?.sourceProjectId) throw new Error("Retranslate works on a Spanish version only.");
+  const srcId = project.sourceProjectId;
+  const mineRow = latest(projectId, "script");
+  if (!mineRow) throw new Error("This Spanish version has no script yet.");
+  if (mineRow.status === "approved") throw new Error("The script is approved: reopen it to retranslate a section.");
+  const theirsRow = latest(srcId, "script", true);
+  if (!theirsRow) throw new Error("The English project no longer has an approved script to translate from.");
+  const theirs = STEP_SCHEMAS.script.parse(JSON.parse(theirsRow.data)).sections;
+  const src = theirs[index];
+  if (!src) throw new Error(`Unknown section ${index + 1}.`);
+  const key = `${projectId}:${index}`;
+  if (inProgress.has(key)) throw new Error(`Section ${index + 1} is already being translated.`);
+  inProgress.add(key);
+  try {
+    const boardRow = latest(srcId, "storyboard", true);
+    const board = boardRow ? STEP_SCHEMAS.storyboard.parse(JSON.parse(boardRow.data)) : null;
+    const shots = board?.sections[index]?.shots ?? [];
+    const r = await translateSection(getSettings().models.script, {
+      beatTitle: src.beatTitle, narration: src.narration, onScreenText: src.onScreenText, shotTexts: shots.map((s) => s.onScreenText),
+    }, index, theirs.length);
+    // the latest draft right before writing: edits saved while the model worked are kept
+    const cur = latest(projectId, "script")!;
+    if (cur.status === "approved") throw new Error("The script was approved meanwhile: reopen it to retranslate a section.");
+    const mine = STEP_SCHEMAS.script.parse(JSON.parse(cur.data));
+    if (!mine.sections[index]) throw new Error(`The Spanish script has no section ${index + 1}.`);
+    const sections = mine.sections.map((s, i) => (i === index ? { kind: s.kind, beatTitle: r.section.beatTitle, narration: r.section.narration, onScreenText: r.section.onScreenText } : s));
+    saveStep(projectId, "script", { sections }, "ai", { model: r.model, prompt: "retranslate" });
+    try {
+      const file = TranslationFile.parse(JSON.parse(fs.readFileSync(translationPath(projectId), "utf8")));
+      if (boardRow && file.boardVersion === boardRow.version) {
+        shots.forEach((_s, k) => { file.onScreen[shotCode(index, k)] = r.section.shotTexts[k] ?? ""; });
+        fs.writeFileSync(translationPath(projectId), JSON.stringify(file));
+      }
+    } catch {
+      console.warn("[translate] shot texts of section %d not refreshed: translation.json unreadable", index + 1);
+    }
+    console.log("[translate] section %d of %s retranslated", index + 1, projectId);
+  } finally {
+    inProgress.delete(key);
   }
 }
 
@@ -245,5 +294,6 @@ export function approveSpanishScript(projectId: string): string {
 //              Review F62, F63, F66, F67, F69: creation and approval are each one transaction (linked files removed on
 //              failure); a later approval re-stamps the storyboard with the Spanish titles; versions are found by their link
 //              only; translated shot texts are used only with the English storyboard version they came from.
+//              004 R11: retranslateSection replaces one section of the draft Spanish script with a new translation.
 // Impact     : New module. Writes a projects row (language es, source_project_id), step versions and media rows of the
 //              Spanish project only; the English project is only read. Media files are hardlinked, copied if that fails.

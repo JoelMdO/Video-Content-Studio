@@ -35,6 +35,7 @@ export function Workspace() {
   const [busy, setBusy] = useState<"" | "generate" | "save" | "approve">("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [retranslating, setRetranslating] = useState<number | null>(null);
   const [started, setStarted] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
@@ -100,6 +101,25 @@ export function Workspace() {
     }
   }
 
+  /** R11: a new translation of one section; unsaved edits are saved first so they are not lost. */
+  async function retranslate(index: number) {
+    if (!confirm(`Replace section ${index + 1} with a new translation of the English section? Your changes to this section are lost.`)) return;
+    setError("");
+    setNotice("");
+    setRetranslating(index);
+    try {
+      if (dirty) await api(`/api/projects/${id}/steps/script`, { method: "POST", json: { action: "save", data: draft } });
+      const d = await api<{ steps: Steps }>(`/api/projects/${id}/translate`, { method: "POST", json: { action: "retranslate", section: index } });
+      setSteps(d.steps);
+      setEdits(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRetranslating(null);
+    }
+  }
+  const canRetranslate = !!linked.source && active === "script" && current?.status === "draft" && !busy;
+
   function onChange(d: unknown) {
     setEdits({ key: editKey, data: d });
   }
@@ -118,12 +138,12 @@ export function Workspace() {
       case "narrative": return <NarrativeEditor {...props} />;
       case "beats": return <BeatsEditor {...props} />;
       case "hooks": return <HooksEditor {...props} />;
-      case "script": return <ScriptEditor {...props} title={project?.title || "script"} />;
+      case "script": return <ScriptEditor {...props} title={project?.title || "script"} retranslate={canRetranslate ? retranslate : undefined} retranslating={retranslating} />;
       case "storyboard": return <StoryboardBoard {...props} />;
       case "assets": case "voiceover": case "export": return null; // own boards, rendered below
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, draft, editKey, project?.title]);
+  }, [active, draft, editKey, project?.title, canRetranslate, retranslating]);
 
   if (!project) return <p className="text-sm text-stone-500">{error || "Loading project…"}</p>;
 
@@ -251,4 +271,5 @@ function StatusDot({ status, stale }: { status?: string; stale?: boolean }) {
 // Impact     : No "Save edits" on board steps; the package step has no Approve (it is exported).
 //              004: keeps the last project id while hidden (fixes /api/projects/undefined/media requests from the Settings page).
 //              Review F68: the package page is told why the Spanish version cannot be made yet; a note after approving is shown.
+//              004 R11: Retranslate on each section of a Spanish version's draft script (unsaved edits saved first).
 //              004 R10: the header links a Spanish version and its English project; the package page gets the language and links.

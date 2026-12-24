@@ -27,7 +27,7 @@
     },
     {
       "id": "R4",
-      "text": "If the AI translation does not return the same number of sections as the English script, the system shall reject it, create no project, and say why.",
+      "text": "If the AI translation of any section fails or comes back with an empty narration, then the system shall create no project and say which section failed (by number).",
       "risk": "medium",
       "tests": "1 integration"
     },
@@ -66,6 +66,12 @@
       "text": "While Joel views either project, the system shall show a link to the other one (English original or Spanish version).",
       "risk": "low",
       "tests": "1 browser journey"
+    },
+    {
+      "id": "R11",
+      "text": "When Joel clicks Retranslate on a section of a Spanish version's draft script, the system shall replace only that section with a new translation of the English section and keep every other section as it was.",
+      "risk": "low",
+      "tests": "1 integration, 1 browser step"
     }
   ],
   "architecture": {
@@ -386,6 +392,14 @@
     {
       "at": "2026-12-24",
       "what": "Joel approved CA1 (the parts built beyond the design). CA2 (R4 wording) explained to Joel: translation and voiceover already run per section."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "Joel approved CA2 (R4 rewrite) and asked for a per-section Retranslate button (CA3, R11)."
+    },
+    {
+      "at": "2026-12-24",
+      "what": "R11 Retranslate built with tests; sent to the reviewer for a re-check of the fixes and R11."
     }
   ],
   "implementation": {
@@ -408,7 +422,7 @@
       "Workspace keeps its last project id while Cache Components keep the page hidden: fixes the /api/projects/undefined/media requests Joel's log showed on the Settings page."
     ],
     "checks": {
-      "vitest": "12 files, 99 tests passed",
+      "vitest": "12 files, 100 tests passed",
       "lint": "clean",
       "tsc": "clean",
       "playwright": "5 passed (clean copy)"
@@ -443,7 +457,7 @@
         "id": "F64",
         "severity": "major",
         "summary": "R4 could not happen as written (one call per section)",
-        "status": "fixed in code and tests; the R4 rewrite waits for Joel's approval (CA2)",
+        "status": "fixed: R4 rewritten, CA2 approved by Joel",
         "fix_applied": "Mock returns an empty narration for [[no-translation]]; the R4 test covers both a failed and an empty section."
       },
       {
@@ -537,8 +551,17 @@
       "id": "CA2",
       "finding": "F64",
       "what": "Rewrite R4 to: 'If the AI translation of any section fails or comes back with an empty narration, then the system shall create no project and say which section failed (by number).'",
-      "approved_by": null,
-      "status": "waiting for Joel"
+      "approved_by": "Joel",
+      "status": "approved",
+      "at": "2026-12-24"
+    },
+    {
+      "id": "CA3",
+      "what": "Retranslate one section: on a Spanish version's draft script, each section has a Retranslate button that translates that English section again (narration, title, on-screen text and its shots' on-screen texts) and saves a new draft version with only that section replaced. Unsaved edits are saved first. Refused while the script is approved. POST /api/projects/[id]/translate {action: 'retranslate', section}.",
+      "requirement": "R11: When Joel clicks Retranslate on a section of a Spanish version's draft script, the system shall replace only that section with a new translation of the English section and keep every other section as it was.",
+      "approved_by": "Joel",
+      "at": "2026-12-24",
+      "status": "approved"
     }
   ]
 }

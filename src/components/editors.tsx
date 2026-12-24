@@ -119,7 +119,8 @@ export function HooksEditor({ value, onChange }: P<Hooks>) {
   );
 }
 
-export function ScriptEditor({ value, onChange, title }: P<Script> & { title: string }) {
+/** retranslate: set on a Spanish version's draft script (R11); `retranslating` is the section being translated. */
+export function ScriptEditor({ value, onChange, title, retranslate, retranslating }: P<Script> & { title: string; retranslate?: (index: number) => void; retranslating?: number | null }) {
   const words = value.sections.reduce((n, s) => n + wordCount(s.narration), 0);
   const minutes = words / WORDS_PER_MINUTE;
   function exportMd() {
@@ -145,7 +146,14 @@ export function ScriptEditor({ value, onChange, title }: P<Script> & { title: st
             <div key={i} className={`card ${bookend ? "border-l-4 border-l-amber-500" : ""}`}>
               <div className="mb-2 flex items-center justify-between text-sm">
                 <span className="font-semibold">{i + 1}. {s.beatTitle}</span>
-                <span className="text-xs text-stone-500">{wordCount(s.narration)} words · {fmt(wordCount(s.narration) / WORDS_PER_MINUTE)}</span>
+                <span className="flex items-center gap-2 text-xs text-stone-500">
+                  {wordCount(s.narration)} words · {fmt(wordCount(s.narration) / WORDS_PER_MINUTE)}
+                  {retranslate && (
+                    <button className="btn-ghost text-xs" disabled={retranslating !== null && retranslating !== undefined} onClick={() => retranslate(i)} data-testid={`retranslate-${i}`}>
+                      {retranslating === i ? "Translating…" : "Retranslate"}
+                    </button>
+                  )}
+                </span>
               </div>
               <textarea className="field h-36 leading-relaxed" value={s.narration} onChange={(e) => upd({ narration: e.target.value })} />
               <input className="field mt-2 text-xs" placeholder="On-screen text" value={s.onScreenText} onChange={(e) => upd({ onScreenText: e.target.value })} />
@@ -189,3 +197,9 @@ function ListEditor<T>({ items, onChange, render, newItem, numbered }: {
     </div>
   );
 }
+
+// CHANGE LOG
+// Changed by : Claude
+// Date       : 2026-12-24
+// Reason     : 004 R11: a Retranslate button on each section of a Spanish version's draft script.
+// Impact     : ScriptEditor takes optional retranslate / retranslating; without them it is unchanged.

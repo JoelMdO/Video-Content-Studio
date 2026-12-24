@@ -144,6 +144,30 @@ describe("making the Spanish version (R1-R4)", () => {
   });
 });
 
+describe("retranslating one section (R11)", () => {
+  it("R11: replaces only that section with a new translation; other sections keep Joel's edits; refused once approved", async () => {
+    const en = await projectWithApprovedAssets();
+    const es = (await translate(en)).json.projectId as string;
+    const enScript = (await projectSteps(en)).script.data.sections;
+    const script = (await history(es, "script"))[0].data;
+    script.sections[0].narration = "Mi propia versión.";
+    script.sections[1].narration = "Una traducción floja.";
+    await step(es, "script", { action: "save", data: script });
+    const r = await translate(es, { action: "retranslate", section: 1 });
+    expect(r.status, r.json.error).toBe(200);
+    const after = r.json.steps.script;
+    expect(after.status).toBe("draft");
+    expect(after.source).toBe("ai");
+    expect(after.data.sections[1]).toMatchObject({ kind: enScript[1].kind, narration: `[es] ${enScript[1].narration}` });
+    expect(after.data.sections[0].narration).toBe("Mi propia versión.");
+    expect(after.data.sections).toHaveLength(enScript.length);
+    expect((await translate(es, { action: "retranslate", section: 99 })).json.error).toContain("Unknown section 100");
+    expect((await translate(en, { action: "retranslate", section: 0 })).json.error).toContain("Spanish version only");
+    await step(es, "script", { action: "approve" });
+    expect((await translate(es, { action: "retranslate", section: 1 })).json.error).toContain("reopen it");
+  });
+});
+
 describe("approving the Spanish script (R5, R6)", () => {
   it("R5: refuses a Spanish script whose sections differ from the English ones", async () => {
     const en = await projectWithApprovedAssets();
